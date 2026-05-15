@@ -43,9 +43,14 @@ Create a secret for the ORDS runtime user password.
 ```bash
 kubectl delete secret -n ordsnamespace db-auth --ignore-not-found=true
 
+read -rsp "Enter ORDS_PUBLIC_USER password: " ORDS_PUBLIC_USER_PASSWORD
+echo
+
 kubectl create secret generic db-auth \
-  --from-literal=password='<ords-public-user-password>' \
+  --from-literal=password="${ORDS_PUBLIC_USER_PASSWORD}" \
   -n ordsnamespace
+
+unset ORDS_PUBLIC_USER_PASSWORD
 ```
 
 In this quick start, `db.username` is set to `ORDS_PUBLIC_USER`.
