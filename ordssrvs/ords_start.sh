@@ -32,9 +32,16 @@ if [[ -d /opt/oracle/apex/images ]]; then
 	APEX_IMAGES=/opt/oracle/apex/images
 fi
 
-echo "User list"
-ords --config "${ORDS_CONFIG}" config user list		
+# users
+if [[ -f "/opt/oracle/sa/config/global/credentials" ]]
+then
+  echo "User list"
+  ords --config "${ORDS_CONFIG}" config user list
+else
+  echo "User list skipped: credentials file not found"
+fi
 
+# start
 if [[ -z ${APEX_IMAGES} ]]; then
 	echo "APEX_IMAGES not found"
 	echo "Starting"

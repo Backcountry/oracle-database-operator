@@ -8,8 +8,10 @@ Using the OrdsSrvs controller, you can deploy and manage ORDS in Kubernetes for 
 
 This controller allows you to run the ORDS middle tier inside Kubernetes, including deployments that would otherwise run as on-premises ORDS application servers, while also supporting automatic ORDS/APEX install and upgrade operations in the target database.
 
+See also the [Quick Start](./quickstart.md) for the shortest end-to-end setup using a reachable Oracle Database.
+
 <p align="center">
-  <img src="./ordssrvs_readme.png" alt="OrdsSrvs architecture" width="700">
+  <img src="./ordssrvs_overview.png" alt="OrdsSrvs Overview" width="700">
 </p>
 
 ## Features Summary
@@ -22,6 +24,7 @@ The custom OrdsSrvs resource supports the following configurations as a Deployme
 * Multiple OrdsSrvs resources, each with multiple database pools<sup>*</sup>
 * ORDS and APEX database schemas [automatic installation/upgrade](./autoupgrade.md)
 * Deploying ORDS with Central Configuration Server
+* Persistent ORDS HTTP access logs with configurable retention
 
 <sup>*See [Limitations](#limitations)</sup>
 
@@ -39,6 +42,11 @@ Before installing the OrdsSrvs controller, ensure that the Oracle Database Opera
 
 There are different ways to provide database credentials and connect string for OrdsSrvs.
 For step-by-step instructions and field descriptions, refer to the [API](./api.md) reference and the Examples section for details on each configuration.
+
+<p align="center">
+  <img src="./ordssrvs_readme.png" alt="OrdsSrvs readme" width="700">
+</p>
+
 
 # Database Credentials Management
 
@@ -78,6 +86,7 @@ Depending on your security and networking requirements, connectivity can be esta
 A few common configuration examples can be used to quickly familiarise yourself with the OrdsSrvs Custom Resource Definition.
 The "Conclusion" section of each example highlights specific settings to enable functionality that maybe of interest.
 
+* [Quick Start](./quickstart.md)
 * [Pre-existing Database](./examples/existing_db.md)
 * [Containerized Single Instance Database (SIDB)](./examples/sidb_container.md)
 * [Multidatabase using a TNS Names file](./examples/multi_pool.md)
@@ -85,12 +94,12 @@ The "Conclusion" section of each example highlights specific settings to enable 
 * [Autonomous Database without the OraOperator](./examples/adb.md)
 * [Oracle API for MongoDB Support](./examples/mongo_api.md)
 * [ORDS and APEX database schemas automatic installation/upgrade](./autoupgrade.md)
+* [ORDS Access Log Persistence](./access_log.md)
 * [Custom tnsnames.ora](./examples/tnsnames.md)
 * [Deploying ORDS with Central Configuration Server](./examples/central_configuration.md)
 * [Central Configuration Server with shared zip Wallets](./examples/cc_zip_wallets.md)
 * [Instance API](./examples/instance_api.md)
-* [Additional Labels, Annotations, and Resources](./examples/metadata_resources.md)
-* [Automatic Pool Probing (Experimental)](./examples/probing.md)
+* [Metadata and Resources Example](./examples/metadata_resources.md)
 
 Running through all examples in the same Kubernetes cluster illustrates the ability to run multiple ORDS instances with a variety of different configurations.
 
@@ -163,7 +172,10 @@ spec:
 
 ### Development
 
-### Version 2.2
+* **Access Log Persistence**<br>
+Added support for persisting ORDS HTTP access logs with `spec.accessLogPersistence`, configuring retention with `spec.globalSettings."standalone.access.log.retainDays"`, and isolating log files per pod on shared PVCs. [Access Log Persistence](./access_log.md)
+
+### Version 2.2 Candidate
 
 * **Instance API and Admin Password**  
 Added support for enabling the ORDS Instance API and bootstrapping the administrator user/password from a Kubernetes Secret through `spec.globalSettings.instanceAPIAdminUser`. [Instance API Example](./examples/instance_api.md)
@@ -180,12 +192,6 @@ Added support for passing JVM options to ORDS through the `JDK_JAVA_OPTIONS` env
 
 * **GraphQL Parameter Syntax Fix**  
 Fixed the GraphQL configuration parameter syntax by supporting the correct property name `spec.globalSettings."feature.graphql.max.nesting.depth"`.
-
-* **Automatic Pool Probing (Experimental)**
-Added automatic pool probing for configured pools, with probe results and aggregated pool health exposed in the `OrdsSrvs` resource status. Configure the probing interval with `spec.poolProbeIntervalSeconds`.  
-[Probing Example](./examples/probing.md)  
-  **⚠️Warning⚠️:** Automatic pool probing is currently experimental. It is disabled by default, not available with Central Configuration Server, and the current implementation uses HTTPS probing without certificate verification.  
-
 
 
 ### Version 2.1

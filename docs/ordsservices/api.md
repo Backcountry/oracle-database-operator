@@ -74,6 +74,12 @@ ORDS instance.<br>
 <td>true</td>
 </tr>
 <tr>
+<td><b><a href="#ordssrvsspecaccesslogpersistence">accessLogPersistence</a></b></td>
+<td>object</td>
+<td>Specifies the storage attributes for the access log PersistentVolumeClaim. These settings are applied when the PVC is created; later changes do not resize, replace, or rebind the existing PVC.</td>
+<td>false</td>
+</tr>
+<tr>
 <td><b>image</b></td>
 <td>string</td>
 <td> Specifies the ORDS container image<br>
@@ -108,13 +114,6 @@ configurations change<br>
 <td><b>jdkJavaOptions</b></td>
 <td>string</td>
 <td>Specifies JVM options passed to ORDS through the JDK_JAVA_OPTIONS environment variable</td>
-<td>false</td>
-</tr>
-<tr>
-<td><b>poolProbeIntervalSeconds</b></td>
-<td>int32</td>
-<td>Specifies the interval, in seconds, between automatic pool probes. Set to 0 to disable pool probing.
-Pool probing is also disabled when Central Configuration Server is enabled through spec.globalSettings."central.config.url".</td>
 <td>false</td>
 </tr>
 <tr>
@@ -171,6 +170,60 @@ Deployment or StatefulSet<br>
 </td>
 </tr>
 </tbody>
+</table>
+
+### OrdsSrvs.spec.accessLogPersistence
+<sup><sup>[↩ Parent](#ordssrvsspec)</sup></sup>
+
+
+
+Specifies storage attributes for the access log PersistentVolumeClaim. These settings are applied when the PVC is created. Updating these fields after PVC creation does not resize, replace, or rebind the existing PVC.
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>size</b></td>
+        <td>string</td>
+        <td>
+          Specifies the requested storage size for the access log PVC.<br/>
+          <br/>
+            <i>Default</i>: 2Gi<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>accessMode</b></td>
+        <td>enum</td>
+        <td>
+          Specifies the access mode for the access log PVC.<br/>
+          <br/>
+            <i>Enum</i>: ReadWriteOnce, ReadWriteMany<br/>
+            <i>Default</i>: ReadWriteOnce<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>storageClass</b></td>
+        <td>string</td>
+        <td>
+          Specifies the StorageClass to use. If omitted or empty, the PVC is created with <code>storageClassName: ""</code> and will not use the cluster default StorageClass.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>volumeName</b></td>
+        <td>string</td>
+        <td>
+          Specifies the name of a pre-existing PersistentVolume to bind to the access log PVC.<br/>
+        </td>
+        <td>false</td>
+      </tr>
+    </tbody>
 </table>
 
 ### OrdsSrvs.spec.globalSettings
@@ -319,6 +372,14 @@ Contains settings that are configured across the entire ORDS instance.
         <td>https://download.oracle.com/otn_software/apex/apex-latest.zip</td>
       </tr>
       <tr>
+        <td><b><a href="#ordssrvsspecglobalsettingsapexinstallationpersistence">apex.installation.persistence</a></b></td>
+        <td>object</td>
+        <td>
+          Specifies the storage attributes for the APEX installation PersistentVolumeClaim. These settings are applied when the PVC is created; later changes do not resize, replace, or rebind the existing PVC.<br/>
+        </td>
+        <td>false</td>
+      </tr>
+      <tr>
         <td><b>enable.mongo.access.log</b></td>
         <td>boolean</td>
         <td>
@@ -334,6 +395,15 @@ Contains settings that are configured across the entire ORDS instance.
           Specifies if HTTP request access logs should be enabled If enabled, logs will be written to /opt/oracle/sa/log/global<br/>
           <br/>
             <i>Default</i>: false<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>standalone.access.log.retainDays</b></td>
+        <td>integer</td>
+        <td>
+          Specifies the number of days before rotated access log files are deleted.<br/>
+          <br/>
+            <i>Format</i>: int32<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -548,6 +618,61 @@ Contains settings that are configured across the entire ORDS instance.
         </td>
         <td>false</td>
       </tr></tbody>
+	</table>
+
+
+### OrdsSrvs.spec.globalSettings.apex.installation.persistence
+<sup><sup>[↩ Parent](#ordssrvsspecglobalsettings)</sup></sup>
+
+
+
+Specifies storage attributes for the APEX installation PersistentVolumeClaim. These settings are applied when the PVC is created. Updating these fields after PVC creation does not resize, replace, or rebind the existing PVC.
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>size</b></td>
+        <td>string</td>
+        <td>
+          Specifies the requested storage size for the APEX installation PVC.<br/>
+          <br/>
+            <i>Default</i>: 2Gi<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>accessMode</b></td>
+        <td>enum</td>
+        <td>
+          Specifies the access mode for the APEX installation PVC.<br/>
+          <br/>
+            <i>Enum</i>: ReadWriteOnce, ReadWriteMany<br/>
+            <i>Default</i>: ReadWriteOnce<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>storageClass</b></td>
+        <td>string</td>
+        <td>
+          Specifies the StorageClass to use. If omitted or empty, the PVC is created with <code>storageClassName: ""</code> and will not use the cluster default StorageClass.<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>volumeName</b></td>
+        <td>string</td>
+        <td>
+          Specifies the name of a pre-existing PersistentVolume to bind to the APEX installation PVC.<br/>
+        </td>
+        <td>false</td>
+      </tr>
+    </tbody>
 </table>
 
 
@@ -1319,24 +1444,6 @@ OrdsSrvsStatus defines the observed state of OrdsSrvs
         <td>
           Indicates the ORDS version<br/>
         </td>
-        <td>false</td>
-      </tr>
-      <tr>
-        <td><b>poolProbes</b></td>
-        <td>[]PoolProbeStatus</td>
-        <td>Contains the latest probe result for each configured pool.</td>
-        <td>false</td>
-      </tr>
-      <tr>
-        <td><b>poolsHealth</b></td>
-        <td>string</td>
-        <td>Indicates the overall health of the configured pools, based on the latest probe results.</td>
-        <td>false</td>
-      </tr>
-      <tr>
-        <td><b>poolsValid</b></td>
-        <td>string</td>
-        <td>Reports how many pools are currently healthy, in the format "ok/total".</td>
         <td>false</td>
       </tr>
       <tr>

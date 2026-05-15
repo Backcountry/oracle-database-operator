@@ -68,24 +68,27 @@ import (
 	"github.com/go-logr/logr"
 	dbapi "github.com/oracle/oracle-database-operator/apis/database/v4"
 	dbcommons "github.com/oracle/oracle-database-operator/commons/database"
-	"github.com/oracle/oracle-database-operator/commons/k8s"
+	k8s "github.com/oracle/oracle-database-operator/commons/k8sutil"
 )
 
 // Definitions of Standards
 const (
-	ordsSABase            = "/opt/oracle/sa"
-	serviceHTTPPortName   = "svc-http-port"
-	serviceHTTPSPortName  = "svc-https-port"
-	serviceMongoPortName  = "svc-mongo-port"
-	targetHTTPPortName    = "pod-http-port"
-	targetHTTPSPortName   = "pod-https-port"
-	targetMongoPortName   = "pod-mongo-port"
-	controllerLabelKey    = "oracle.com/ords-operator-filter"
-	controllerLabelVal    = "oracle-database-operator"
-	specHashLabel         = "oracle.com/ords-operator-spec-hash"
-	APEXInstallationPV    = "apex-installation-pv"
-	APEXInstallationPVC   = "apex-installation-pvc"
-	APEXInstallationMount = "/opt/oracle/apex"
+	ordsSABase                    = "/opt/oracle/sa"
+	serviceHTTPPortName           = "svc-http-port"
+	serviceHTTPSPortName          = "svc-https-port"
+	serviceMongoPortName          = "svc-mongo-port"
+	targetHTTPPortName            = "pod-http-port"
+	targetHTTPSPortName           = "pod-https-port"
+	targetMongoPortName           = "pod-mongo-port"
+	controllerLabelKey            = "oracle.com/ords-operator-filter"
+	controllerLabelVal            = "oracle-database-operator"
+	specHashLabel                 = "oracle.com/ords-operator-spec-hash"
+	APEXInstallationLabel         = "apex-inst"
+	APEXInstallationMount         = "/opt/oracle/apex"
+	AccessLogLabel                = "access-log"
+	AccessLogMount                = ordsSABase + "/log/global/"
+	APEXInstallationPodVolumeName = APEXInstallationLabel + "-vol"
+	AccessLogPodVolumeName        = AccessLogLabel + "-vol"
 )
 
 // Definitions to manage status conditions
@@ -96,34 +99,34 @@ const (
 	typeUnsyncedORDS = "Unsynced"
 )
 
-
-
 // OrdsSrvsReconciler reconciles a OrdsSrvs object
 type OrdsSrvsReconciler struct {
 	client.Client
 	APIReader client.Reader
-	Scheme   *runtime.Scheme
-	Recorder record.EventRecorder
-	Log      logr.Logger
+	Scheme    *runtime.Scheme
+	Recorder  record.EventRecorder
+	Log       logr.Logger
 }
 
+// OrdsSrvsReconcileState stores intermediate reconcile state for OrdsSrvs.
 type OrdsSrvsReconcileState struct {
-
- 	ordssrvsScriptsConfigMapName string
-    ordssrvsGlobalSettingsConfigMapName string
-    APEXInstallationExternal string
-    passwordEncryption bool
-	specChanged bool
+	ordssrvsScriptsConfigMapName        string
+	ordssrvsGlobalSettingsConfigMapName string
+	APEXInstallationExternal            bool
+	APEXInstallationPVCName             string
+	AccessLogExternal                   bool
+	AccessLogPVCName                    string
+	passwordEncryption                  bool
+	specChanged                         bool
 
 	// Loggers
-	logger logr.Logger
-	specInfo logr.Logger
+	logger    logr.Logger
+	specInfo  logr.Logger
 	specDebug logr.Logger
 
-    // Trigger a restart of Pods on Config Changes
-    RestartPods bool
+	// Trigger a restart of Pods on Config Changes
+	RestartPods bool
 }
-
 
 //+kubebuilder:rbac:groups=database.oracle.com,resources=ordssrvs,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=database.oracle.com,resources=ordssrvs/status,verbs=get;update;patch
@@ -148,7 +151,7 @@ type OrdsSrvsReconcileState struct {
 func (r *OrdsSrvsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 	r.APIReader = mgr.GetAPIReader()
-	
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&dbapi.OrdsSrvs{}).
 		Owns(&corev1.ConfigMap{}).
@@ -161,12 +164,13 @@ func (r *OrdsSrvsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
+// Reconcile reconciles an OrdsSrvs resource.
 func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx).WithName("Reconcile")
 	ordssrvs := &dbapi.OrdsSrvs{}
 
 	rState := &OrdsSrvsReconcileState{}
-	rState.RestartPods=false
+	rState.RestartPods = false
 
 	// Check if resource exists or was deleted
 	if err := r.Get(ctx, req.NamespacedName, ordssrvs); err != nil {
@@ -182,29 +186,29 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	// build a logger that is either real or no-op
 	rState.logger = logger
-	rState.specInfo = logr.New(nil) // no-op
+	rState.specInfo = logr.New(nil)  // no-op
 	rState.specDebug = logr.New(nil) // no-op
 	if rState.specChanged {
 		rState.specInfo = logger
-		rState.specDebug = logger.V(1) 
+		rState.specDebug = logger.V(1)
 
 		rState.specInfo.Info("Spec changed",
 			"generation", ordssrvs.Generation,
 			"resourceVersion", ordssrvs.ResourceVersion,
 			"name", ordssrvs.Name,
 			"namespace", ordssrvs.Namespace,
-    	)
+		)
 	}
 
 	rState.specInfo.Info("Reconciling", "uid", ordssrvs.UID, "gen", ordssrvs.Generation, "rv", ordssrvs.ResourceVersion)
 
 	// Set the status as Unknown when no status are available
 	if len(ordssrvs.Status.Conditions) == 0 {
-		condition := metav1.Condition{Type: typeUnsyncedORDS, 
-			Status: metav1.ConditionUnknown, 
-			Reason: "Reconciling", 
+		condition := metav1.Condition{Type: typeUnsyncedORDS,
+			Status:  metav1.ConditionUnknown,
+			Reason:  "Reconciling",
 			Message: "Starting reconciliation"}
-		if err := r.UpdateStatus(ctx, req, rState, condition, false); err != nil {
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -212,14 +216,13 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	// empty encryption key
 	if ordssrvs.Spec.EncPrivKey == (dbapi.PasswordSecret{}) {
 		rState.passwordEncryption = false
-	}else{
+	} else {
 		rState.passwordEncryption = true
-		rState.specDebug.Info("Password Encryption key (EncPrivKey)","secret", ordssrvs.Spec.EncPrivKey.SecretName, "key", ordssrvs.Spec.EncPrivKey.PasswordKey) 
 	}
 
 	// Central Configuration
-	if ordssrvs.Spec.GlobalSettings.CentralConfigUrl != ""{
-		rState.specDebug.Info("Using Central Configuration from URL","URL",ordssrvs.Spec.GlobalSettings.CentralConfigUrl)
+	if ordssrvs.Spec.GlobalSettings.CentralConfigURL != "" {
+		rState.specDebug.Info("Using Central Configuration from URL", "URL", ordssrvs.Spec.GlobalSettings.CentralConfigURL)
 	}
 
 	// empty Global Settings
@@ -227,16 +230,32 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		rState.specDebug.Info("Global Settings is empty, using default values")
 	}
 
-	// APEXInstallationExternal
-	// true: persistence volume
-	// false: no persistence volume
-	if ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.VolumeName != "" || ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.StorageClass != "" {
-		rState.APEXInstallationExternal = "true"
-	} else {
-		rState.APEXInstallationExternal = "false"
-	}
-	rState.specDebug.Info("Setting env external_apex to " + rState.APEXInstallationExternal)
+	rState.APEXInstallationExternal = persistenceRequested(ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence)
+	rState.AccessLogExternal = persistenceRequested(ordssrvs.Spec.AccessLogPersistence)
 
+	if stop, err := r.validateSpec(ctx, req, ordssrvs, rState); stop || err != nil {
+		return ctrl.Result{}, err
+	}
+
+	// APEXInstallationExternal
+	if rState.APEXInstallationExternal {
+		rState.specDebug.Info("Configuring external APEX installation files")
+		rState.APEXInstallationPVCName = ordssrvs.Name + "-" + APEXInstallationLabel + "-pvc"
+		if err := r.pvcReconcile(ctx, ordssrvs, rState, rState.APEXInstallationPVCName, APEXInstallationPodVolumeName, ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence); err != nil {
+			logger.Error(err, "Error in ApexInstallation PVC reconcile")
+			return ctrl.Result{}, err
+		}
+	}
+
+	// AccessLogExternal
+	if rState.AccessLogExternal {
+		rState.specDebug.Info("Configuring external access log")
+		rState.AccessLogPVCName = ordssrvs.Name + "-" + AccessLogLabel + "-pvc"
+		if err := r.pvcReconcile(ctx, ordssrvs, rState, rState.AccessLogPVCName, AccessLogPodVolumeName, ordssrvs.Spec.AccessLogPersistence); err != nil {
+			logger.Error(err, "Error in AccessLog PVC reconcile")
+			return ctrl.Result{}, err
+		}
+	}
 
 	rState.ordssrvsScriptsConfigMapName = ordssrvs.Name + "-scripts-config-map"
 	rState.ordssrvsGlobalSettingsConfigMapName = ordssrvs.Name + "-global-settings-config-map"
@@ -245,16 +264,6 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err := r.ConfigMapReconcile(ctx, ordssrvs, rState, rState.ordssrvsScriptsConfigMapName, 0); err != nil {
 		logger.Error(err, "Error in ConfigMapReconcile (init-script)")
 		return ctrl.Result{}, err
-	}
-
-	if rState.APEXInstallationExternal == "true" {
-		// ApexInstallation PVC
-		if err := r.ApexInstallationPVCReconcile(ctx, ordssrvs, rState); err != nil {
-			logger.Error(err, "Error in ApexInstallation PVC reconcile")
-			return ctrl.Result{}, err
-		}
-	} else {
-		rState.specDebug.Info("no external APEX installation files")
 	}
 
 	// ConfigMap - Global Settings
@@ -268,19 +277,19 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	definedPoolKeys := map[string]string{}
 	for i := 0; i < len(ordssrvs.Spec.PoolSettings); i++ {
 		poolName := ordssrvs.Spec.PoolSettings[i].PoolName
-		poolKey:=poolNameToK8sKey(poolName)
+		poolKey := poolNameToK8sKey(poolName)
 		if prev, exists := definedPoolKeys[poolKey]; exists {
 			return ctrl.Result{}, fmt.Errorf("poolName %q and %q sanitize to the same key %q", prev, poolName, poolKey)
 		}
-		definedPoolKeys[poolKey]=poolName
-		poolConfigMapName := ordssrvs.Name + "-cfg-pool-"+ poolKey
+		definedPoolKeys[poolKey] = poolName
+		poolConfigMapName := ordssrvs.Name + "-cfg-pool-" + poolKey
 		definedPools[poolConfigMapName] = true
-		if err := r.ConfigMapReconcile(ctx, ordssrvs,rState, poolConfigMapName, i); err != nil {
+		if err := r.ConfigMapReconcile(ctx, ordssrvs, rState, poolConfigMapName, i); err != nil {
 			logger.Error(err, "Error in ConfigMapReconcile (Pools)")
 			return ctrl.Result{}, err
 		}
 	}
-	if err := r.ConfigMapDelete(ctx, req, ordssrvs,rState, definedPools); err != nil {
+	if err := r.ConfigMapDelete(ctx, req, ordssrvs, rState, definedPools); err != nil {
 		logger.Error(err, "Error in ConfigMapDelete (Pools)")
 		return ctrl.Result{}, err
 	}
@@ -291,17 +300,17 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	// Set the Type as Unsynced when a pod restart is required
 	if rState.RestartPods {
-		condition := metav1.Condition{Type: typeUnsyncedORDS, 
-			Status: metav1.ConditionTrue, 
-			Reason: "Unsynced", 
+		condition := metav1.Condition{Type: typeUnsyncedORDS,
+			Status:  metav1.ConditionTrue,
+			Reason:  "Unsynced",
 			Message: "Configurations have changed"}
-		if err := r.UpdateStatus(ctx, req, rState, condition, false); err != nil {
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 
 	// Workloads
-	if err := r.WorkloadReconcile(ctx, req, ordssrvs,rState, ordssrvs.Spec.WorkloadType); err != nil {
+	if err := r.WorkloadReconcile(ctx, req, ordssrvs, rState, ordssrvs.Spec.WorkloadType); err != nil {
 		logger.Error(err, "Error in WorkloadReconcile")
 		return ctrl.Result{}, err
 	}
@@ -322,11 +331,11 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	// Set the Type as Available when a pod restart is not required
 	if !rState.RestartPods {
-		condition := metav1.Condition{Type: typeAvailableORDS, 
-			Status: metav1.ConditionTrue, 
-			Reason: "Available", 
+		condition := metav1.Condition{Type: typeAvailableORDS,
+			Status:  metav1.ConditionTrue,
+			Reason:  "Available",
 			Message: "Workload in Sync"}
-		if err := r.UpdateStatus(ctx, req, rState, condition, true); err != nil {
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -336,36 +345,31 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, err
 	}
 
-	_, requeueAfter := probeDue(ordssrvs)
-	return ctrl.Result{RequeueAfter: requeueAfter}, nil
+	return ctrl.Result{}, nil
 }
 
+// PVCReconcile reconciles a PVC used by an OrdsSrvs-managed volume.
+func (r *OrdsSrvsReconciler) pvcReconcile(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, pvcName string, podVolumeName string, persistence dbapi.OrdsSrvsPersistence) (err error) {
 
-/************************************************
- * APEX Installation PVC Reconcile
- *************************************************/
-func (r *OrdsSrvsReconciler) ApexInstallationPVCReconcile(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) (err error) {
-
-	logger := log.FromContext(ctx).WithName("ApexInstallationPVCReconcile")
+	logger := log.FromContext(ctx).WithName("PVCReconcile")
 
 	pvc := &corev1.PersistentVolumeClaim{}
-	err = r.Get(ctx, types.NamespacedName{Name: APEXInstallationPVC, Namespace: ordssrvs.Namespace}, pvc)
+	err = r.Get(ctx, types.NamespacedName{Name: pvcName, Namespace: ordssrvs.Namespace}, pvc)
 	if err == nil {
-		rState.specDebug.Info("Found APEX Installation PVC : " + APEXInstallationPVC)
+		rState.specDebug.Info("Found pvc : " + pvcName)
 		return nil
 	}
 	if !apierrors.IsNotFound(err) {
 		return err
 	}
 
-	volumeName := ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.VolumeName
-	pvc, err = r.APEXInstallationPVCDefine(ctx, ordssrvs, rState)
+	pvc, err = r.pvcDefine(ordssrvs, rState, pvcName, persistence)
 	if err != nil {
-		logger.Error(err, "Invalid APEX installation PVC definition")
+		logger.Error(err, "Invalid "+pvcName+" definition")
 		return err
 	}
 
-	message := fmt.Sprintf("APEX Installation PVC : %s for PV : %s", APEXInstallationPVC, volumeName)
+	message := fmt.Sprintf("PVC : %s for Pod Volume : %s", pvcName, podVolumeName)
 	rState.specDebug.Info("Creating " + message)
 	err = r.Create(ctx, pvc)
 	if err != nil {
@@ -375,16 +379,14 @@ func (r *OrdsSrvsReconciler) ApexInstallationPVCReconcile(ctx context.Context, o
 	return err
 }
 
-/************************************************
- * ConfigMaps
- *************************************************/
+// ConfigMapReconcile reconciles the ConfigMap for OrdsSrvs.
 func (r *OrdsSrvsReconciler) ConfigMapReconcile(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, configMapName string, poolIndex int) (err error) {
-	
+
 	desiredConfigMap, err := r.ConfigMapDefine(ctx, ordssrvs, rState, configMapName, poolIndex)
 	if err != nil {
 		return err
 	}
-	
+
 	// Create if ConfigMap not found
 	definedConfigMap := &corev1.ConfigMap{}
 	if err = r.Get(ctx, types.NamespacedName{Name: configMapName, Namespace: ordssrvs.Namespace}, definedConfigMap); err != nil {
@@ -396,9 +398,8 @@ func (r *OrdsSrvsReconciler) ConfigMapReconcile(ctx context.Context, ordssrvs *d
 			rState.RestartPods = true
 			r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Create", "ConfigMap %s Created", configMapName)
 			return nil
-		} else {
-			return err
 		}
+		return err
 	}
 	if !equality.Semantic.DeepEqual(definedConfigMap.Data, desiredConfigMap.Data) {
 		if err = r.Update(ctx, desiredConfigMap); err != nil {
@@ -411,19 +412,17 @@ func (r *OrdsSrvsReconciler) ConfigMapReconcile(ctx context.Context, ordssrvs *d
 	return nil
 }
 
-/************************************************
- * Workloads
- *************************************************/
+// WorkloadReconcile reconciles the workload resource for OrdsSrvs.
 func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Request, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, kind string) (err error) {
 	logger := log.FromContext(ctx).WithName("WorkloadReconcile")
 
-	labels:=getSystemCommonWorkloadLabels(ordssrvs, rState)
-	annotations:=getSystemCommonWorkloadAnnotations(ordssrvs, rState)
+	labels := getSystemCommonWorkloadLabels(ordssrvs, rState)
+	annotations := getSystemCommonWorkloadAnnotations(ordssrvs, rState)
 
 	objectMeta := objectMetaDefine(ordssrvs, ordssrvs.Name, labels, annotations)
 	selector := selectorDefine(ordssrvs)
-	template, err := r.podTemplateSpecDefine(ordssrvs, ctx, rState, req)
-	if err!=nil{
+	template, err := r.podTemplateSpecDefine(ctx, ordssrvs, rState, req)
+	if err != nil {
 		return err
 	}
 
@@ -444,17 +443,17 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 			},
 		}
 		desiredSpecHash = generateSpecHash(desiredWorkload.(*appsv1.StatefulSet).Spec)
-		desiredWorkload.(*appsv1.StatefulSet).ObjectMeta.Labels[specHashLabel] = desiredSpecHash
+		desiredWorkload.(*appsv1.StatefulSet).Labels[specHashLabel] = desiredSpecHash
 	case "DaemonSet":
 		desiredWorkload = &appsv1.DaemonSet{
-				ObjectMeta: objectMeta,
-				Spec: appsv1.DaemonSetSpec{
+			ObjectMeta: objectMeta,
+			Spec: appsv1.DaemonSetSpec{
 				Selector: &selector,
 				Template: template,
 			},
 		}
 		desiredSpecHash = generateSpecHash(desiredWorkload.(*appsv1.DaemonSet).Spec)
-		desiredWorkload.(*appsv1.DaemonSet).ObjectMeta.Labels[specHashLabel] = desiredSpecHash
+		desiredWorkload.(*appsv1.DaemonSet).Labels[specHashLabel] = desiredSpecHash
 	default:
 		desiredWorkload = &appsv1.Deployment{
 			ObjectMeta: objectMeta,
@@ -466,7 +465,7 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 			},
 		}
 		desiredSpecHash = generateSpecHash(desiredWorkload.(*appsv1.Deployment).Spec)
-		desiredWorkload.(*appsv1.Deployment).ObjectMeta.Labels[specHashLabel] = desiredSpecHash
+		desiredWorkload.(*appsv1.Deployment).Labels[specHashLabel] = desiredSpecHash
 	}
 
 	if err := ctrl.SetControllerReference(ordssrvs, desiredWorkload, r.Scheme); err != nil {
@@ -476,7 +475,6 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 	definedWorkload := reflect.New(reflect.TypeOf(desiredWorkload).Elem()).Interface().(client.Object)
 	if err = r.Get(ctx, types.NamespacedName{Name: ordssrvs.Name, Namespace: ordssrvs.Namespace}, definedWorkload); err != nil {
 		if apierrors.IsNotFound(err) {
-
 			if err := r.Create(ctx, desiredWorkload); err != nil {
 				condition := metav1.Condition{
 					Type:    typeAvailableORDS,
@@ -484,7 +482,7 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 					Reason:  "Reconciling",
 					Message: fmt.Sprintf("Failed to create %s for the custom resource (%s): (%s)", kind, ordssrvs.Name, err),
 				}
-				if statusErr := r.UpdateStatus(ctx, req, rState, condition, false); statusErr != nil {
+				if statusErr := r.UpdateStatus(ctx, req, rState, condition); statusErr != nil {
 					return statusErr
 				}
 				return err
@@ -492,9 +490,8 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 			logger.Info("Created: OrdsSrvs " + kind)
 			r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Create", "Created %s", kind)
 			return nil
-		} else {
-			return err
 		}
+		return err
 	}
 
 	definedLabelsField := reflect.ValueOf(definedWorkload).Elem().FieldByName("ObjectMeta").FieldByName("Labels")
@@ -512,10 +509,9 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 		return fmt.Errorf("%s %s/%s has empty label %q", kind, ordssrvs.Namespace, ordssrvs.Name, specHashLabel)
 	}
 
-
 	if desiredSpecHash != definedSpecHash {
 		logger.Info("Syncing Workload " + kind + " with new configuration")
-		if err := r.Client.Update(ctx, desiredWorkload); err != nil {
+		if err := r.Update(ctx, desiredWorkload); err != nil {
 			return err
 		}
 		rState.RestartPods = true
@@ -540,7 +536,7 @@ func (r *OrdsSrvsReconciler) WorkloadReconcile(ctx context.Context, req ctrl.Req
 	return nil
 }
 
-// Service
+// ServiceReconcile reconciles the Service for OrdsSrvs.
 func (r *OrdsSrvsReconciler) ServiceReconcile(ctx context.Context, ords *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) (err error) {
 	logr := log.FromContext(ctx).WithName("ServiceReconcile")
 
@@ -565,8 +561,8 @@ func (r *OrdsSrvsReconciler) ServiceReconcile(ctx context.Context, ords *dbapi.O
 	if ords.Spec.GlobalSettings.MongoPort != nil {
 		MongoPort = *ords.Spec.GlobalSettings.MongoPort
 	}
-	
-	desiredService, err := r.ServiceDefine(ctx, ords, rState, HTTPport, HTTPSport, MongoPort)
+
+	desiredService, err := r.ServiceDefine(ords, rState, HTTPport, HTTPSport, MongoPort)
 	if err != nil {
 		return err
 	}
@@ -593,9 +589,9 @@ func (r *OrdsSrvsReconciler) ServiceReconcile(ctx context.Context, ords *dbapi.O
 
 		// get error IsNotFound, try to create, IsAlreadyExists. cache problem.
 		// reread without cache
-	    if err := r.APIReader.Get(ctx, key, definedService); err != nil {
-        	return err
-    	}
+		if err := r.APIReader.Get(ctx, key, definedService); err != nil {
+			return err
+		}
 
 	}
 
@@ -636,15 +632,15 @@ func (r *OrdsSrvsReconciler) ServiceReconcile(ctx context.Context, ords *dbapi.O
 *************************************************
 */
 func objectMetaDefine(
-	ordssrvs *dbapi.OrdsSrvs, 
+	ordssrvs *dbapi.OrdsSrvs,
 	name string,
 	labels map[string]string,
 	annotations map[string]string,
-	) metav1.ObjectMeta {
+) metav1.ObjectMeta {
 	return metav1.ObjectMeta{
-		Name:      name,
-		Namespace: ordssrvs.Namespace,
-		Labels:    labels,
+		Name:        name,
+		Namespace:   ordssrvs.Namespace,
+		Labels:      labels,
 		Annotations: annotations,
 	}
 }
@@ -657,11 +653,11 @@ func selectorDefine(ordssrvs *dbapi.OrdsSrvs) metav1.LabelSelector {
 }
 
 func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
-	ordssrvs *dbapi.OrdsSrvs, 
-	ctx context.Context, 
+	ctx context.Context,
+	ordssrvs *dbapi.OrdsSrvs,
 	rState *OrdsSrvsReconcileState,
-	_ ctrl.Request)  (corev1.PodTemplateSpec, error) {
-	specVolumes, specVolumeMounts := r.VolumesDefine(ctx, ordssrvs, rState)
+	_ ctrl.Request) (corev1.PodTemplateSpec, error) {
+	specVolumes, specVolumeMounts := r.VolumesDefine(ordssrvs, rState)
 
 	const (
 		defaultHTTPPort  int32 = 8080
@@ -703,25 +699,25 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 
 	var mainRes corev1.ResourceRequirements
 	if ordssrvs.Spec.Resources != nil {
-    	mainRes = *ordssrvs.Spec.Resources
+		mainRes = *ordssrvs.Spec.Resources
 	}
 
 	podLabels := getSystemCommonPodLabels(ordssrvs, rState)
 	podAnnotations := getSystemCommonPodAnnotations(ordssrvs, rState)
-	initEnv, err := r.envDefine(ordssrvs, rState, true, ctx)
-		if err!=nil{
+	initEnv, err := r.envDefine(ctx, ordssrvs, rState, true)
+	if err != nil {
 		return corev1.PodTemplateSpec{}, err
 	}
 
-	mainEnv, err := r.envDefine(ordssrvs, rState, false, ctx)
-	if err!=nil{
+	mainEnv, err := r.envDefine(ctx, ordssrvs, rState, false)
+	if err != nil {
 		return corev1.PodTemplateSpec{}, err
 	}
 
 	podSpecTemplate :=
 		corev1.PodTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{
-				Labels: podLabels,
+				Labels:      podLabels,
 				Annotations: podAnnotations,
 			},
 			Spec: corev1.PodSpec{
@@ -745,19 +741,19 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 					SecurityContext: securityContextDefine(),
 					Ports:           envPorts,
 					Command:         []string{"/bin/bash", "-c", ordsSABase + "/scripts/ords_start.sh"},
-					Env:          	 mainEnv,
+					Env:             mainEnv,
 					VolumeMounts:    specVolumeMounts,
 				}},
-				ServiceAccountName: ordssrvs.Spec.ServiceAccountName,
+				ServiceAccountName:           ordssrvs.Spec.ServiceAccountName,
+				AutomountServiceAccountToken: k8s.BoolOrDefault(ordssrvs.Spec.AutomountServiceAccountToken, false),
 			},
 		}
 
 	return podSpecTemplate, nil
 }
 
-
-// Volumes
-func (r *OrdsSrvsReconciler) VolumesDefine(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) ([]corev1.Volume, []corev1.VolumeMount) {
+// VolumesDefine defines the volumes for OrdsSrvs.
+func (r *OrdsSrvsReconciler) VolumesDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) ([]corev1.Volume, []corev1.VolumeMount) {
 
 	// Initialize the slice to hold specifications
 	var volumes []corev1.Volume
@@ -771,7 +767,7 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ctx context.Context, ordssrvs *dbapi.
 
 	if rState.passwordEncryption {
 		secretName := ordssrvs.Spec.EncPrivKey.SecretName
-		encryptionKeyVolumeName := ordssrvs.Name + "-secret-" + secretName 
+		encryptionKeyVolumeName := ordssrvs.Name + "-secret-" + secretName
 		encryptionKeyVolume := secretVolumeBuild(encryptionKeyVolumeName, secretName)
 		encryptionKeyVolumeMount := volumeMountBuild(encryptionKeyVolumeName, "/opt/oracle/sa/encryptionPrivateKey/", true)
 
@@ -779,18 +775,16 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ctx context.Context, ordssrvs *dbapi.
 		volumeMounts = append(volumeMounts, encryptionKeyVolumeMount)
 	}
 
-	if rState.APEXInstallationExternal == "true" {
-		// volume for APEX installation, same optional folder as for ORDS image
-		apexInstallationVolume := r.APEXInstallationVolumeDefine(ctx, ordssrvs, rState)
-		apexInstallationReadOnly := false
-		apexInstallationVolumeMount := volumeMountBuild(APEXInstallationPV, APEXInstallationMount, apexInstallationReadOnly)
+	if rState.APEXInstallationExternal {
+		pvcName := rState.APEXInstallationPVCName
+		apexInstallationVolume := r.pvcVolumeDefine(rState, APEXInstallationPodVolumeName, pvcName)
+		apexInstallationVolumeMount := volumeMountBuild(APEXInstallationPodVolumeName, APEXInstallationMount, false)
 		volumes = append(volumes, apexInstallationVolume)
 		volumeMounts = append(volumeMounts, apexInstallationVolumeMount)
 	}
 
 	if ordssrvs.Spec.GlobalSettings.ZipWalletsSecretName != "" {
 		secretName := ordssrvs.Spec.GlobalSettings.ZipWalletsSecretName
-		rState.specDebug.Info("ZipWalletsSecretName : "+secretName)
 		globalCertVolume := secretVolumeBuild(secretName, secretName)
 		globalCertVolumeMount := volumeMountBuild(secretName, ordsSABase+"/zipwallets/", true)
 
@@ -802,14 +796,24 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ctx context.Context, ordssrvs *dbapi.
 	globalVolume := emptyDirVolumeBuild("global")
 	globalVolumeMount := volumeMountBuild("global", ordsSABase+"/config/global/", false)
 
-	globalLogVolume := emptyDirVolumeBuild("sa-log-global")
-	globalLogVolumeMount := volumeMountBuild("sa-log-global", ordsSABase+"/log/global/", false)
+	// AccessLog
+	var accessLogVolume corev1.Volume
+	if rState.AccessLogExternal {
+		accessLogVolume = r.pvcVolumeDefine(rState, AccessLogPodVolumeName, rState.AccessLogPVCName)
+	} else {
+		accessLogVolume = emptyDirVolumeBuild(AccessLogLabel)
+	}
+	accessLogVolumeMount := volumeMountBuild(accessLogVolume.Name, AccessLogMount, false)
+	if rState.AccessLogExternal {
+		// PODNAME gives each Pod its own access-log directory on shared PVCs.
+		accessLogVolumeMount.SubPathExpr = "$(PODNAME)"
+	}
 
 	globalConfigVolume := configMapvolumeBuild(rState.ordssrvsGlobalSettingsConfigMapName, rState.ordssrvsGlobalSettingsConfigMapName)
 	globalConfigVolumeMount := volumeMountBuild(rState.ordssrvsGlobalSettingsConfigMapName, ordsSABase+"/config/stage/", true)
 
-	volumes = append(volumes, globalVolume, globalLogVolume, globalConfigVolume)
-	volumeMounts = append(volumeMounts, globalVolumeMount, globalLogVolumeMount, globalConfigVolumeMount)
+	volumes = append(volumes, globalVolume, accessLogVolume, globalConfigVolume)
+	volumeMounts = append(volumeMounts, globalVolumeMount, accessLogVolumeMount, globalConfigVolumeMount)
 
 	// Certificates
 	if ordssrvs.Spec.GlobalSettings.CertSecret != nil {
@@ -826,24 +830,24 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ctx context.Context, ordssrvs *dbapi.
 
 	for i := 0; i < len(ordssrvs.Spec.PoolSettings); i++ {
 		poolName := ordssrvs.Spec.PoolSettings[i].PoolName
-		poolKey:=poolNameToK8sKey(poolName)
-		
+		poolKey := poolNameToK8sKey(poolName)
+
 		// /opt/oracle/sa/config/databases/POOL/
-		poolConfigName := ordssrvs.Name+"-cfg-pool-" + poolKey
+		poolConfigName := ordssrvs.Name + "-cfg-pool-" + poolKey
 		poolConfigVolume := configMapvolumeBuild(poolConfigName, poolConfigName)
 		poolConfigVolumeMount := volumeMountBuild(poolConfigName, ordsSABase+"/config/databases/"+poolName+"/", true)
 		volumes = append(volumes, poolConfigVolume)
 		volumeMounts = append(volumeMounts, poolConfigVolumeMount)
 
 		// PoolWalletSecret -> /opt/oracle/sa/config/databases/POOL/wallet/
-		poolWalletVolumeName := ordssrvs.Name+"-pool-wallet-" + poolKey
+		poolWalletVolumeName := ordssrvs.Name + "-pool-wallet-" + poolKey
 		poolWalletVolumePath := ordsSABase + "/config/databases/" + poolName + "/wallet/"
 
 		//if ( ( ordssrvs.Spec.PoolSettings[i].PoolWalletSecret == nil )  ){
-			poolWalletVolume := emptyDirVolumeBuild(poolWalletVolumeName)
-			poolWalletVolumeMount := volumeMountBuild(poolWalletVolumeName, poolWalletVolumePath, false)
-			volumes = append(volumes, poolWalletVolume)
-			volumeMounts = append(volumeMounts, poolWalletVolumeMount)
+		poolWalletVolume := emptyDirVolumeBuild(poolWalletVolumeName)
+		poolWalletVolumeMount := volumeMountBuild(poolWalletVolumeName, poolWalletVolumePath, false)
+		volumes = append(volumes, poolWalletVolume)
+		volumeMounts = append(volumeMounts, poolWalletVolumeMount)
 		//} else {
 		//	poolWalletSecretName := ordssrvs.Spec.PoolSettings[i].PoolWalletSecret.SecretName
 		//	if !definedVolumes[poolWalletVolumeName] {
@@ -898,21 +902,21 @@ func volumeMountBuild(name string, path string, readOnly bool) corev1.VolumeMoun
 }
 
 func secretVolumeBuild(volumeName string, secretName string) corev1.Volume {
-		return corev1.Volume{
-			Name: volumeName,
-			VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{
-					SecretName: secretName,
-				},
+	return corev1.Volume{
+		Name: volumeName,
+		VolumeSource: corev1.VolumeSource{
+			Secret: &corev1.SecretVolumeSource{
+				SecretName: secretName,
 			},
-		}
+		},
+	}
 }
 
 func emptyDirVolumeBuild(volumeName string) corev1.Volume {
-		return corev1.Volume{
-			Name: volumeName,
-			VolumeSource: corev1.VolumeSource{
-				EmptyDir: &corev1.EmptyDirVolumeSource{},
+	return corev1.Volume{
+		Name: volumeName,
+		VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{},
 		},
 	}
 }
@@ -923,20 +927,20 @@ func configMapvolumeBuild(volumeName string, mapName string, mode ...int32) core
 		defaultMode = mode[0]
 	}
 	return corev1.Volume{
-			Name: volumeName,
-			VolumeSource: corev1.VolumeSource{
-				ConfigMap: &corev1.ConfigMapVolumeSource{
-					DefaultMode: &defaultMode,
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: mapName,
-					},
+		Name: volumeName,
+		VolumeSource: corev1.VolumeSource{
+			ConfigMap: &corev1.ConfigMapVolumeSource{
+				DefaultMode: &defaultMode,
+				LocalObjectReference: corev1.LocalObjectReference{
+					Name: mapName,
 				},
 			},
-		}
+		},
+	}
 }
 
-// Service
-func (r *OrdsSrvsReconciler) ServiceDefine(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, HTTPport int32, HTTPSport int32, MongoPort int32) (*corev1.Service, error) {
+// ServiceDefine defines the Service for OrdsSrvs.
+func (r *OrdsSrvsReconciler) ServiceDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, HTTPport int32, HTTPSport int32, MongoPort int32) (*corev1.Service, error) {
 
 	servicePorts := []corev1.ServicePort{
 		{
@@ -1017,43 +1021,40 @@ func addEnvVar(envVars []corev1.EnvVar, name string, value string) []corev1.EnvV
 	return append(envVars, newEnvVar)
 }
 
-func (r *OrdsSrvsReconciler) addSecretEnvVar(envVars []corev1.EnvVar, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, envName string, secretName string, secretKey string, ctx context.Context) ([]corev1.EnvVar, error) {
+func (r *OrdsSrvsReconciler) addSecretEnvVar(ctx context.Context, envVars []corev1.EnvVar, ordssrvs *dbapi.OrdsSrvs, envName string, secretName string, secretKey string) ([]corev1.EnvVar, error) {
 
 	logger := log.FromContext(ctx).WithName("addSecretEnvVar")
 
-	message := fmt.Sprintf("Setting Secret env variable '%s' from secret '%s', key '%s' ", envName, secretName, secretKey)
-	rState.specDebug.Info(message)
-
 	// check secret exists
 	var secret corev1.Secret
-	err := r.Client.Get(ctx, client.ObjectKey{Namespace: ordssrvs.Namespace, Name: secretName}, &secret)
+	err := r.Get(ctx, client.ObjectKey{Namespace: ordssrvs.Namespace, Name: secretName}, &secret)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
-        	e := fmt.Errorf("required secret %s/%s not found", ordssrvs.Namespace, secretName)
-            r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretNotFound", "Failed to resolve env %q: %v", envName, e)
-			logger.Error(e, "SecretNotFound")
-            return envVars, e
-    	}
-		e := fmt.Errorf("get secret %s/%s: %w", ordssrvs.Namespace, secretName, err)
+			e := fmt.Errorf("required secret not found")
+			r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretNotFound", "Failed to resolve env %q", envName)
+			logger.Error(e, "SecretNotFound", "env", envName)
+			return envVars, e
+		}
+		e := fmt.Errorf("secret read error")
 		logger.Error(e, "SecretReadError")
-        r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretReadError", "Failed to resolve env %q: %v", envName, e)
-        return envVars, e
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretReadError", "Failed to resolve env %q: %v", envName, e)
+		return envVars, e
 	}
 
 	// check key exists
 	if _, exists := secret.Data[secretKey]; !exists {
-		e := fmt.Errorf("secret %s/%s missing key %q", ordssrvs.Namespace, secretName, secretKey)
-        r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretKeyMissing", "Failed to resolve env %q: %v", envName, e)
+		e := fmt.Errorf("missing secret key")
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "SecretKeyMissing", "Failed to resolve env %q: %v", envName, e)
 		logger.Error(e, "SecretKeyMissing")
-        return envVars, e
+		return envVars, e
 	}
 
 	newEnvVar := corev1.EnvVar{
 		Name: envName,
 		ValueFrom: &corev1.EnvVarSource{
 			SecretKeyRef: &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: secretName,},
-				Key: secretKey,
+				LocalObjectReference: corev1.LocalObjectReference{Name: secretName},
+				Key:                  secretKey,
 			},
 		},
 	}
@@ -1062,29 +1063,41 @@ func (r *OrdsSrvsReconciler) addSecretEnvVar(envVars []corev1.EnvVar, ordssrvs *
 }
 
 // Sets environment variables in the containers
-func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, initContainer bool, ctx context.Context) ([]corev1.EnvVar, error) {
+func (r *OrdsSrvsReconciler) envDefine(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, initContainer bool) ([]corev1.EnvVar, error) {
 	envVars := []corev1.EnvVar{}
 
 	// Central Configuration
-	if ordssrvs.Spec.GlobalSettings.CentralConfigUrl != "" {
-		envVars = addEnvVar(envVars, "central_config_url", ordssrvs.Spec.GlobalSettings.CentralConfigUrl)
+	if ordssrvs.Spec.GlobalSettings.CentralConfigURL != "" {
+		envVars = addEnvVar(envVars, "central_config_url", ordssrvs.Spec.GlobalSettings.CentralConfigURL)
 		//envVars = addEnvVar(envVars, "central_config_wallet", ordssrvs.Spec.GlobalSettings.CentralConfigWallet)
 	}
 
 	// ORDS_CONFIG
-	ORDS_CONFIG := ordsSABase + "/config"
-	rState.specInfo.Info("Setting ORDS_CONFIG to " + ORDS_CONFIG)
-	envVars = addEnvVar(envVars, "ORDS_CONFIG", ORDS_CONFIG)
+	ordsConfig := ordsSABase + "/config"
+	rState.specInfo.Info("Setting ORDS_CONFIG to " + ordsConfig)
+	envVars = addEnvVar(envVars, "ORDS_CONFIG", ordsConfig)
 
 	// adding info for private key
 	if rState.passwordEncryption && initContainer {
 		passwordKey := ordssrvs.Spec.EncPrivKey.PasswordKey
-		rState.specDebug.Info("Setting ENC_PRV_KEY env variable to " + passwordKey)
 		envVars = addEnvVar(envVars, "ENC_PRV_KEY", passwordKey)
 	}
 
 	// avoid Java warning about JAVA_TOOL_OPTIONS
 	envVars = addEnvVar(envVars, "JAVA_TOOL_OPTIONS", "-Doracle.ml.version_check=false")
+
+	// Access-log PVC mounts use PODNAME in SubPathExpr to isolate logs per Pod.
+	if rState.AccessLogExternal {
+		podNameEnvVar := corev1.EnvVar{
+			Name: "PODNAME",
+			ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{
+					FieldPath: "metadata.name",
+				},
+			},
+		}
+		envVars = append(envVars, podNameEnvVar)
+	}
 
 	// JDK_JAVA_OPTIONS
 	if ordssrvs.Spec.JdkJavaOptions != "" {
@@ -1102,18 +1115,18 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 	if initContainer {
 
 		envVars = addEnvVar(envVars, "download_apex", strconv.FormatBool(ordssrvs.Spec.GlobalSettings.APEXDownload))
-		envVars = addEnvVar(envVars, "download_url_apex", ordssrvs.Spec.GlobalSettings.APEXDownloadUrl)
-		envVars = addEnvVar(envVars, "external_apex", rState.APEXInstallationExternal)
-		
-		instanceAPIAdminUser:=ordssrvs.Spec.GlobalSettings.InstanceAPIAdminUser
-		instanceAPIAdminSecretName:=ordssrvs.Spec.GlobalSettings.InstanceAPIAdminSecret.SecretName
+		envVars = addEnvVar(envVars, "download_url_apex", ordssrvs.Spec.GlobalSettings.APEXDownloadURL)
+		envVars = addEnvVar(envVars, "external_apex", strconv.FormatBool(rState.APEXInstallationExternal))
+
+		instanceAPIAdminUser := ordssrvs.Spec.GlobalSettings.InstanceAPIAdminUser
+		instanceAPIAdminSecretName := ordssrvs.Spec.GlobalSettings.InstanceAPIAdminSecret.SecretName
 		if instanceAPIAdminUser != "" && instanceAPIAdminSecretName != "" {
 			envVars = addEnvVar(envVars, "instance_api_admin_user", instanceAPIAdminUser)
-			passwordKey:=ordssrvs.Spec.GlobalSettings.InstanceAPIAdminSecret.PasswordKey
+			passwordKey := ordssrvs.Spec.GlobalSettings.InstanceAPIAdminSecret.PasswordKey
 			var err error
-			envName:="instance_api_admin_password"
-			envVars, err = r.addSecretEnvVar(envVars, ordssrvs, rState, envName, instanceAPIAdminSecretName, passwordKey, ctx);
-			if err!= nil{
+			envName := "instance_api_admin_password"
+			envVars, err = r.addSecretEnvVar(ctx, envVars, ordssrvs, envName, instanceAPIAdminSecretName, passwordKey)
+			if err != nil {
 				return envVars, fmt.Errorf("resolve env %q: %w", envName, err)
 			}
 		}
@@ -1127,17 +1140,17 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 			// if set the init container will test the connection
 			// if not set and provided by Central Configuration, init script will skip the connection test
 			if ordssrvs.Spec.PoolSettings[i].DBConnectionType != "" {
-				envVars = addEnvVar(envVars, poolVarName + "_dbconnectiontype", ordssrvs.Spec.PoolSettings[i].DBConnectionType)
+				envVars = addEnvVar(envVars, poolVarName+"_dbconnectiontype", ordssrvs.Spec.PoolSettings[i].DBConnectionType)
 			}
 
 			// Zip Wallet (shared in )
 			if ordssrvs.Spec.PoolSettings[i].DBConnectionType == "" && ordssrvs.Spec.PoolSettings[i].ZipWalletService != "" {
-				envVars = addEnvVar(envVars, poolVarName + "_dbconnectiontype", "zipWallet")
+				envVars = addEnvVar(envVars, poolVarName+"_dbconnectiontype", "zipWallet")
 			}
 
 			// dbusername
 			if ordssrvs.Spec.PoolSettings[i].DBUsername != "" {
-				envVars = addEnvVar(envVars, poolVarName + "_dbusername", ordssrvs.Spec.PoolSettings[i].DBUsername)
+				envVars = addEnvVar(envVars, poolVarName+"_dbusername", ordssrvs.Spec.PoolSettings[i].DBUsername)
 
 				// dbpassword
 				envName := poolVarName + "_dbpassword"
@@ -1146,8 +1159,8 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 					secretName := ordssrvs.Spec.PoolSettings[i].DBSecret.SecretName
 					secretKey := ordssrvs.Spec.PoolSettings[i].DBSecret.PasswordKey
 					var err error
-					envVars, err = r.addSecretEnvVar(envVars, ordssrvs, rState, envName, secretName, secretKey, ctx)
-					if err!= nil{
+					envVars, err = r.addSecretEnvVar(ctx, envVars, ordssrvs, envName, secretName, secretKey)
+					if err != nil {
 						return envVars, fmt.Errorf("resolve env %q: %w", envName, err)
 					}
 				}
@@ -1156,7 +1169,7 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 
 			// dbadminuser
 			if ordssrvs.Spec.PoolSettings[i].DBAdminUser != "" {
-				envVars = addEnvVar(envVars, poolVarName + "_dbadminuser", ordssrvs.Spec.PoolSettings[i].DBAdminUser)
+				envVars = addEnvVar(envVars, poolVarName+"_dbadminuser", ordssrvs.Spec.PoolSettings[i].DBAdminUser)
 				// autoupgrade only if dbAdminUser provided
 				envVars = addEnvVar(envVars, poolVarName+"_autoupgrade_ords", strconv.FormatBool(ordssrvs.Spec.PoolSettings[i].AutoUpgradeORDS))
 				envVars = addEnvVar(envVars, poolVarName+"_autoupgrade_apex", strconv.FormatBool(ordssrvs.Spec.PoolSettings[i].AutoUpgradeAPEX))
@@ -1167,8 +1180,8 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 					secretName := ordssrvs.Spec.PoolSettings[i].DBAdminUserSecret.SecretName
 					secretKey := ordssrvs.Spec.PoolSettings[i].DBAdminUserSecret.PasswordKey
 					var err error
-					envVars, err = r.addSecretEnvVar(envVars, ordssrvs, rState, envName, secretName, secretKey, ctx)
-					if err!= nil{
+					envVars, err = r.addSecretEnvVar(ctx, envVars, ordssrvs, envName, secretName, secretKey)
+					if err != nil {
 						return envVars, fmt.Errorf("resolve env %q: %w", envName, err)
 					}
 				}
@@ -1177,7 +1190,7 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 
 			// dbcdbadminuser
 			if ordssrvs.Spec.PoolSettings[i].DBCDBAdminUser != "" {
-				envVars = addEnvVar(envVars, poolVarName + "_dbcdbadminuser", ordssrvs.Spec.PoolSettings[i].DBCDBAdminUser)
+				envVars = addEnvVar(envVars, poolVarName+"_dbcdbadminuser", ordssrvs.Spec.PoolSettings[i].DBCDBAdminUser)
 
 				// dbcdbadminuserpassword
 				if ordssrvs.Spec.PoolSettings[i].DBCDBAdminUserSecret.SecretName != "" {
@@ -1185,8 +1198,8 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 					secretName := ordssrvs.Spec.PoolSettings[i].DBCDBAdminUserSecret.SecretName
 					secretKey := ordssrvs.Spec.PoolSettings[i].DBCDBAdminUserSecret.PasswordKey
 					var err error
-					envVars, err = r.addSecretEnvVar(envVars, ordssrvs, rState, envName, secretName, secretKey, ctx)
-					if err!= nil{
+					envVars, err = r.addSecretEnvVar(ctx, envVars, ordssrvs, envName, secretName, secretKey)
+					if err != nil {
 						return envVars, fmt.Errorf("resolve env %q: %w", envName, err)
 					}
 				}
@@ -1197,83 +1210,78 @@ func (r *OrdsSrvsReconciler) envDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 	return envVars, nil
 }
 
-func (r *OrdsSrvsReconciler) APEXInstallationVolumeDefine(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) corev1.Volume {
+// pvcVolumeDefine defines a Pod volume backed by a PVC.
+func (r *OrdsSrvsReconciler) pvcVolumeDefine(rState *OrdsSrvsReconcileState, volumeName string, pvcName string) corev1.Volume {
 
 	var vs corev1.VolumeSource
-	if rState.APEXInstallationExternal == "false" {
-		vs = corev1.VolumeSource{
-			EmptyDir: &corev1.EmptyDirVolumeSource{},
-		}
-		rState.specDebug.Info("APEXInstallationVolumeDefine - APEX installation on empty dir")
-	} else {
-
-		vs = corev1.VolumeSource{
-			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: APEXInstallationPVC,
-				ReadOnly:  false,
-			},
-		}
-		rState.specDebug.Info("APEXInstallationVolumeDefine - APEX installation PVC : " + APEXInstallationPVC)
+	vs = corev1.VolumeSource{
+		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+			ClaimName: pvcName,
+			ReadOnly:  false,
+		},
 	}
 
 	volume := corev1.Volume{
-		Name:         APEXInstallationPV,
+		Name:         volumeName,
 		VolumeSource: vs,
 	}
 
 	return volume
 }
 
-func (r *OrdsSrvsReconciler) APEXInstallationPVCDefine(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) (*corev1.PersistentVolumeClaim, error) {
+// persistenceVolumeClaimDefine defines a PVC from storage attributes.
+func (r *OrdsSrvsReconciler) pvcDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, pvcName string, persistence dbapi.OrdsSrvsPersistence) (*corev1.PersistentVolumeClaim, error) {
 
-	size := ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.Size
+	size := persistence.Size
+	pvName := persistence.VolumeName
+	storageClassName := persistence.StorageClass
+	accessMode := persistence.AccessMode
 
-	volumeName := ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.VolumeName
-	storageClassName := ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.StorageClass
-	accessMode := ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.AccessMode
-
-	message := fmt.Sprintf("Preparing PVC definition, volumeName %s, storageClass %s, size %s, accessMode %s", volumeName, storageClassName, size, accessMode)
-	rState.specDebug.Info(message)
+	if size == "" {
+		size = "2Gi"
+	}
+	if accessMode == "" {
+		accessMode = "ReadWriteOnce"
+	}
 
 	requests := corev1.ResourceList{}
-	if size != "" {
-		sizeQuantity, err := resource.ParseQuantity(size)
-		if err != nil {
-			return nil, fmt.Errorf("invalid APEX Installation PVC size %q: %w", size, err)
-		}
-		requests[corev1.ResourceStorage] = sizeQuantity
+	sizeQuantity, err := resource.ParseQuantity(size)
+	if err != nil {
+		return nil, fmt.Errorf("invalid size %q: %w", size, err)
 	}
+	requests[corev1.ResourceStorage] = sizeQuantity
 
 	// PVC Definition
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      APEXInstallationPVC,
-			Namespace: ordssrvs.Namespace,
-			Labels:    getSystemCommonLabels(ordssrvs, rState),
+			Name:        pvcName,
+			Namespace:   ordssrvs.Namespace,
+			Labels:      getSystemCommonLabels(ordssrvs, rState),
 			Annotations: getSystemCommonAnnotations(ordssrvs, rState),
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
-				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.PersistentVolumeAccessMode(accessMode)},
-				Resources: corev1.VolumeResourceRequirements{
-					Requests: requests,
-				},
-			VolumeName:       volumeName,
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.PersistentVolumeAccessMode(accessMode)},
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: requests,
+			},
+			VolumeName:       pvName,
 			StorageClassName: &storageClassName,
 		},
 	}
 
 	// Set the ownerRef
 	if err := ctrl.SetControllerReference(ordssrvs, pvc, r.Scheme); err != nil {
-		return nil, fmt.Errorf("set owner reference for PVC %s/%s: %w", ordssrvs.Namespace, APEXInstallationPVC, err)
+		return nil, fmt.Errorf("set owner reference for PVC %s/%s: %w", ordssrvs.Namespace, pvcName, err)
 	}
 
 	return pvc, nil
-
 }
 
 /*************************************************
  * Deletions
  **************************************************/
+
+// ConfigMapDelete deletes the ConfigMap for OrdsSrvs.
 func (r *OrdsSrvsReconciler) ConfigMapDelete(ctx context.Context, req ctrl.Request, ordssrvs *dbapi.OrdsSrvs, reconcileState *OrdsSrvsReconcileState, definedPools map[string]bool) (err error) {
 	// Delete Undefined Pool ConfigMaps
 	configMapList := &corev1.ConfigMapList{}
@@ -1307,6 +1315,7 @@ func (r *OrdsSrvsReconciler) ConfigMapDelete(ctx context.Context, req ctrl.Reque
 	return nil
 }
 
+// WorkloadDelete deletes the workload resource for OrdsSrvs.
 func (r *OrdsSrvsReconciler) WorkloadDelete(ctx context.Context, req ctrl.Request, ordssrvs *dbapi.OrdsSrvs, kind string) (err error) {
 	logr := log.FromContext(ctx).WithName("WorkloadDelete")
 
@@ -1393,12 +1402,12 @@ func (r *OrdsSrvsReconciler) WorkloadDelete(ctx context.Context, req ctrl.Reques
  **************************************************/
 
 var reservedLabelKeys = map[string]struct{}{
-	"app":                         {},
-	"app.kubernetes.io/name":      {},
-	"app.kubernetes.io/instance":  {},
-	"app.kubernetes.io/managed-by":{},
-	"app.kubernetes.io/component": {},
-	controllerLabelKey:            {},
+	"app":                          {},
+	"app.kubernetes.io/name":       {},
+	"app.kubernetes.io/instance":   {},
+	"app.kubernetes.io/managed-by": {},
+	"app.kubernetes.io/component":  {},
+	controllerLabelKey:             {},
 }
 
 func mergeLabels(dst map[string]string, src map[string]string, rState *OrdsSrvsReconcileState) {
@@ -1412,7 +1421,7 @@ func mergeLabels(dst map[string]string, src map[string]string, rState *OrdsSrvsR
 			continue
 		}
 		rState.specInfo.Info("Overriding existing label", "label", k)
-		// non-system conflict: allow override 
+		// non-system conflict: allow override
 		dst[k] = v
 	}
 }
@@ -1426,18 +1435,18 @@ func mergeAnnotations(dst map[string]string, src map[string]string, _ *OrdsSrvsR
 // Immutable, Never expand selector keys in future releases unless you also implement explicit migration logic.
 func getSelectorLabels(ordssrvs *dbapi.OrdsSrvs) map[string]string {
 	return map[string]string{
-		"app":                          ordssrvs.Name,
-		"app.kubernetes.io/instance":   ordssrvs.Name,
-		controllerLabelKey:             controllerLabelVal,
+		"app":                        ordssrvs.Name,
+		"app.kubernetes.io/instance": ordssrvs.Name,
+		controllerLabelKey:           controllerLabelVal,
 	}
 }
 
 func getSystemLabels(ordssrvs *dbapi.OrdsSrvs) map[string]string {
-	systemLabels:=getSelectorLabels(ordssrvs)
-	systemLabels["app.kubernetes.io/name"]="ordssrvs"
-	systemLabels["app.kubernetes.io/managed-by"]="oracle-database-operator"
-	systemLabels["app.kubernetes.io/component"]="ords"
-	return systemLabels		
+	systemLabels := getSelectorLabels(ordssrvs)
+	systemLabels["app.kubernetes.io/name"] = "ordssrvs"
+	systemLabels["app.kubernetes.io/managed-by"] = "oracle-database-operator"
+	systemLabels["app.kubernetes.io/component"] = "ords"
+	return systemLabels
 }
 
 func getSystemAnnotations(_ *dbapi.OrdsSrvs) map[string]string {
@@ -1508,8 +1517,6 @@ func getSystemCommonServiceAnnotations(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrv
 	return annotations
 }
 
-
-
 func generateSpecHash(spec interface{}) string {
 	byteArray, err := json.Marshal(spec)
 	if err != nil {
@@ -1532,75 +1539,133 @@ func generateSpecHash(spec interface{}) string {
 // It sets the owner reference and toggles r.RestartPods when content changes.
 func (r *OrdsSrvsReconciler) CreateOrUpdateConfigMap(ctx context.Context, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, cm *corev1.ConfigMap) error {
 
-// Ensure owner reference
-if err := ctrl.SetControllerReference(ordssrvs, cm, r.Scheme); err != nil {
-return err
+	// Ensure owner reference
+	if err := ctrl.SetControllerReference(ordssrvs, cm, r.Scheme); err != nil {
+		return err
+	}
+
+	existing := &corev1.ConfigMap{}
+	err := r.Get(ctx, types.NamespacedName{Name: cm.Name, Namespace: cm.Namespace}, existing)
+	switch {
+	case apierrors.IsNotFound(err):
+		if err := r.Create(ctx, cm); err != nil {
+			return err
+		}
+		rState.RestartPods = true
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Create", "ConfigMap %s created", cm.Name)
+		rState.specInfo.Info("Created ConfigMap", "name", cm.Name)
+		return nil
+	case err != nil:
+		return err
+	default:
+		// Compare data (and binary data if you use it)
+		if equality.Semantic.DeepEqual(existing.Data, cm.Data) &&
+			equality.Semantic.DeepEqual(existing.BinaryData, cm.BinaryData) &&
+			equality.Semantic.DeepEqual(existing.Labels, cm.Labels) &&
+			equality.Semantic.DeepEqual(existing.Annotations, cm.Annotations) {
+			return nil
+		}
+		// Preserve resourceVersion on update
+		cm.ResourceVersion = existing.ResourceVersion
+		if err := r.Update(ctx, cm); err != nil {
+			return err
+		}
+		rState.RestartPods = true
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Update", "ConfigMap %s updated", cm.Name)
+		rState.specInfo.Info("Updated ConfigMap", "name", cm.Name)
+		return nil
+	}
 }
 
-existing := &corev1.ConfigMap{}
-err := r.Get(ctx, types.NamespacedName{Name: cm.Name, Namespace: cm.Namespace}, existing)
-switch {
-case apierrors.IsNotFound(err):
-if err := r.Create(ctx, cm); err != nil {
-return err
-}
-rState.RestartPods = true
-r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Create", "ConfigMap %s created", cm.Name)
-rState.specInfo.Info("Created ConfigMap", "name", cm.Name)
-return nil
-case err != nil:
-return err
-default:
-// Compare data (and binary data if you use it)
-if equality.Semantic.DeepEqual(existing.Data, cm.Data) &&
-equality.Semantic.DeepEqual(existing.BinaryData, cm.BinaryData) &&
-equality.Semantic.DeepEqual(existing.Labels, cm.Labels) &&
-equality.Semantic.DeepEqual(existing.Annotations, cm.Annotations) {
-return nil
-}
-// Preserve resourceVersion on update
-cm.ResourceVersion = existing.ResourceVersion
-if err := r.Update(ctx, cm); err != nil {
-return err
-}
-rState.RestartPods = true
-r.Recorder.Eventf(ordssrvs, corev1.EventTypeNormal, "Update", "ConfigMap %s updated", cm.Name)
-rState.specInfo.Info("Updated ConfigMap", "name", cm.Name)
-return nil
-}
+// Helpers
+
+// validateSpec checks OrdsSrvs combinations that cannot be enforced by CRD schema.
+func (r *OrdsSrvsReconciler) validateSpec(ctx context.Context, req ctrl.Request, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) (bool, error) {
+	// Access log persistence can be shared by multiple Pods only when the PVC supports multi-writer access.
+	if rState.AccessLogExternal &&
+		(ordssrvs.Spec.WorkloadType == "DaemonSet" || ordssrvs.Spec.Replicas > 1) &&
+		ordssrvs.Spec.AccessLogPersistence.AccessMode != string(corev1.ReadWriteMany) {
+		var invalidAccessLogAccessModeMessage string
+		if ordssrvs.Spec.WorkloadType == "DaemonSet" {
+			invalidAccessLogAccessModeMessage = fmt.Sprintf("spec.accessLogPersistence.accessMode must be %q when spec.workloadType is DaemonSet", corev1.ReadWriteMany)
+		} else {
+			invalidAccessLogAccessModeMessage = fmt.Sprintf("spec.accessLogPersistence.accessMode must be %q when spec.replicas is greater than 1", corev1.ReadWriteMany)
+		}
+		condition := metav1.Condition{
+			Type:    typeAvailableORDS,
+			Status:  metav1.ConditionFalse,
+			Reason:  "InvalidSpec",
+			Message: invalidAccessLogAccessModeMessage,
+		}
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "InvalidSpec", invalidAccessLogAccessModeMessage)
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
+			return true, err
+		}
+		return true, nil
+	}
+
+	// APEX installation persistence can be shared by multiple Pods only when the PVC supports multi-writer access.
+	if rState.APEXInstallationExternal &&
+		(ordssrvs.Spec.WorkloadType == "DaemonSet" || ordssrvs.Spec.Replicas > 1) &&
+		ordssrvs.Spec.GlobalSettings.APEXInstallationPersistence.AccessMode != string(corev1.ReadWriteMany) {
+		var invalidAPEXInstallationAccessModeMessage string
+		if ordssrvs.Spec.WorkloadType == "DaemonSet" {
+			invalidAPEXInstallationAccessModeMessage = fmt.Sprintf("spec.globalSettings.apex.installation.persistence.accessMode must be %q when spec.workloadType is DaemonSet", corev1.ReadWriteMany)
+		} else {
+			invalidAPEXInstallationAccessModeMessage = fmt.Sprintf("spec.globalSettings.apex.installation.persistence.accessMode must be %q when spec.replicas is greater than 1", corev1.ReadWriteMany)
+		}
+		condition := metav1.Condition{
+			Type:    typeAvailableORDS,
+			Status:  metav1.ConditionFalse,
+			Reason:  "InvalidSpec",
+			Message: invalidAPEXInstallationAccessModeMessage,
+		}
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "InvalidSpec", invalidAPEXInstallationAccessModeMessage)
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
+			return true, err
+		}
+		return true, nil
+	}
+
+	return false, nil
 }
 
-// Helpers for string conversion
-
+func persistenceRequested(p dbapi.OrdsSrvsPersistence) bool {
+	return p.Size != "" ||
+		p.AccessMode != "" ||
+		p.StorageClass != "" ||
+		p.VolumeName != ""
+}
 
 // poolName to k8s key to be used for configmap, volume names and volume mounts
 var dashRuns = regexp.MustCompile(`-+`)
+
 func poolNameToK8sKey(poolName string) string {
-    s := strings.TrimSpace(poolName)
-    s = strings.ReplaceAll(s, "_", "-")
-    s = strings.ReplaceAll(s, ".", "-")
-    s = dashRuns.ReplaceAllString(s, "-")
-    s = strings.Trim(s, "-")
-    if s == "" {
-        s = "pool"
-    }
-    return s
+	s := strings.TrimSpace(poolName)
+	s = strings.ReplaceAll(s, "_", "-")
+	s = strings.ReplaceAll(s, ".", "-")
+	s = dashRuns.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if s == "" {
+		s = "pool"
+	}
+	return s
 }
 
 var nonIdent = regexp.MustCompile(`[^A-Za-z0-9_]`)
 
 // poolName to env prefix for pool env variables
 func poolNameToEnvPrefix(poolName string) string {
-    s := strings.TrimSpace(poolName)
-    s = strings.ReplaceAll(s, "-", "_")
-    s = strings.ReplaceAll(s, ".", "_")
-    s = nonIdent.ReplaceAllString(s, "_")
-    s = strings.Trim(s, "_")
-    if s == "" {
-        s = "pool"
-    }
-    if s[0] >= '0' && s[0] <= '9' {
-        s = "p_" + s
-    }
-    return s
+	s := strings.TrimSpace(poolName)
+	s = strings.ReplaceAll(s, "-", "_")
+	s = strings.ReplaceAll(s, ".", "_")
+	s = nonIdent.ReplaceAllString(s, "_")
+	s = strings.Trim(s, "_")
+	if s == "" {
+		s = "pool"
+	}
+	if s[0] >= '0' && s[0] <= '9' {
+		s = "p_" + s
+	}
+	return s
 }
