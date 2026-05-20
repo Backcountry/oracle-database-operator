@@ -1,5 +1,19 @@
+// Package v4 provides RAC API definitions aligned with docs/rac and Kubernetes controller guidance.
+//
+// Support:
+//   - Operator user guide: docs/rac
+//   - Kubernetes controller overview: https://kubernetes.io/docs/concepts/architecture/controller/
+//
+// Contributing:
+//   - Repository guidelines: https://github.com/oracle/oracle-database-operator/blob/main/CONTRIBUTING.md
+//   - Example manifests: https://github.com/oracle/oracle-database-operator/blob/main/docs/rac/provisioning/racdb_prov_quickstart.yaml
+//
+// Help:
+//   - Issues tracker: https://github.com/oracle/oracle-database-operator/blob/main/README.md#help
+//   - Sample CRD walkthrough: https://github.com/oracle/oracle-database-operator/blob/main/docs/rac/README.md
+
 /*
-** Copyright (c) 2022 Oracle and/or its affiliates.
+** Copyright (c) 2022, 2026 Oracle and/or its affiliates.
 **
 ** The Universal Permissive License (UPL), Version 1.0
 **
@@ -52,12 +66,10 @@ import (
 	utils "github.com/oracle/oracle-database-operator/commons/rac/utils"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -66,23 +78,22 @@ var racdatabaselog = logf.Log.WithName("racdatabase-resource")
 
 // SetupWebhookWithManager registers the RAC database webhook with the manager.
 func (r *RacDatabase) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).
-		For(&RacDatabase{}).
+
+	return ctrl.NewWebhookManagedBy[*RacDatabase](mgr, r).
 		WithDefaulter(r).
 		WithValidator(r).
 		Complete()
 }
 
-//+kubebuilder:webhook:path=/mutate-database-oracle-com-v4-racdatabase,mutating=true,failurePolicy=fail,sideEffects=None,groups=database.oracle.com,resources=racdatabases,verbs=create;update,versions=v4,name=mracdatabase.kb.io,admissionReviewVersions={v1}
+//+kubebuilder:webhook:path=/mutate-database-oracle-com-v4-racdatabase,mutating=true,failurePolicy=fail,sideEffects=None,groups=database.oracle.com,resources=racdatabases,verbs=create;update,versions=v4,name=mracdatabase.kb.io,admissionReviewVersions=v1
 
-var _ webhook.CustomDefaulter = &RacDatabase{}
+// Update the interface guard to the generic admission package
+var _ admission.Defaulter[*RacDatabase] = &RacDatabase{}
+var _ admission.Validator[*RacDatabase] = &RacDatabase{}
 
 // Default implements webhook.Defaulter so a webhook will be registered for the type
-func (r *RacDatabase) Default(ctx context.Context, obj runtime.Object) error {
-	cr, ok := obj.(*RacDatabase)
-	if !ok {
-		return fmt.Errorf("expected *RacDatabase but got %T", obj)
-	}
+func (r *RacDatabase) Default(ctx context.Context, obj *RacDatabase) error {
+	cr := obj
 
 	racdatabaselog.Info("default", "name", cr.Name)
 
@@ -125,16 +136,12 @@ func (r *RacDatabase) Default(ctx context.Context, obj runtime.Object) error {
 	return nil
 }
 
-//+kubebuilder:webhook:verbs=create;update;delete,path=/validate-database-oracle-com-v4-racdatabase,mutating=false,failurePolicy=fail,sideEffects=None,groups=database.oracle.com,resources=racdatabases,versions=v4,name=vracdatabase.kb.io,admissionReviewVersions={v1}
+// +kubebuilder:webhook:verbs=create;update;delete,path=/validate-database-oracle-com-v4-racdatabase,mutating=false,failurePolicy=fail,sideEffects=None,groups=database.oracle.com,resources=racdatabases,versions=v4,name=vracdatabase.kb.io,admissionReviewVersions={v1}
+var _ admission.Validator[*RacDatabase] = &RacDatabase{}
 
-var _ webhook.CustomValidator = &RacDatabase{}
-
-// ValidateCreate implements webhook.CustomValidator
-func (r *RacDatabase) ValidateCreate(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
-	cr, ok := obj.(*RacDatabase)
-	if !ok {
-		return nil, fmt.Errorf("expected *RacDatabase but got %T", obj)
-	}
+// Update ValidateCreate to use the concrete pointer *RacDatabase
+func (r *RacDatabase) ValidateCreate(ctx context.Context, obj *RacDatabase) (admission.Warnings, error) {
+	cr := obj
 	racdatabaselog.Info("validate create", "name", cr.Name)
 
 	var validationErrs field.ErrorList
@@ -286,52 +293,53 @@ func (r *RacDatabase) ValidateCreate(ctx context.Context, obj runtime.Object) (a
 			field.NewPath("spec"),
 		)...,
 	)
-	// ----- HUGE PAGES REQUIRE CPU + MEMORY (MANDATORY) -----
-	if hugeMem > 0 {
+	// // ----- HUGE PAGES REQUIRE CPU + MEMORY (MANDATORY) -----
+	// if hugeMem > 0 {
 
-		// ---- memory check ----
-		if memLimit == 0 {
-			validationErrs = append(validationErrs,
-				field.Required(
-					field.NewPath("spec").Child("resources").Child("limits").Child("memory"),
-					"memory limit is mandatory when hugepages are specified",
-				),
-			)
-		}
+	// 	// ---- memory check ----
+	// 	if memLimit == 0 {
+	// 		validationErrs = append(validationErrs,
+	// 			field.Required(
+	// 				field.NewPath("spec").Child("resources").Child("limits").Child("memory"),
+	// 				"memory limit is mandatory when hugepages are specified",
+	// 			),
+	// 		)
+	// 	}
 
-		// ---- cpu check ----
-		var cpuLimit int64
-		if cr.Spec.Resources != nil {
-			if cpuQ, ok := cr.Spec.Resources.Limits[corev1.ResourceCPU]; ok {
-				cpuLimit = cpuQ.MilliValue()
-			}
-			if cpuLimit == 0 {
-				if cpuQ, ok := cr.Spec.Resources.Requests[corev1.ResourceCPU]; ok {
-					cpuLimit = cpuQ.MilliValue()
-				}
-			}
-		}
+	// 	// ---- cpu check ----
+	// 	var cpuLimit int64
+	// 	if cr.Spec.Resources != nil {
+	// 		if cpuQ, ok := cr.Spec.Resources.Limits[corev1.ResourceCPU]; ok {
+	// 			cpuLimit = cpuQ.MilliValue()
+	// 		}
+	// 		if cpuLimit == 0 {
+	// 			if cpuQ, ok := cr.Spec.Resources.Requests[corev1.ResourceCPU]; ok {
+	// 				cpuLimit = cpuQ.MilliValue()
+	// 			}
+	// 		}
+	// 	}
 
-		if cpuLimit == 0 {
-			validationErrs = append(validationErrs,
-				field.Required(
-					field.NewPath("spec").Child("resources").Child("limits").Child("cpu"),
-					"cpu limit or request is mandatory when hugepages are specified",
-				),
-			)
-		}
+	// 	if cpuLimit == 0 {
+	// 		validationErrs = append(validationErrs,
+	// 			field.Required(
+	// 				field.NewPath("spec").Child("resources").Child("limits").Child("cpu"),
+	// 				"cpu limit or request is mandatory when hugepages are specified",
+	// 			),
+	// 		)
+	// 	}
 
-		// ---- cpuCount sanity ----
-		if cp != nil && cp.CpuCount <= 0 {
-			validationErrs = append(validationErrs,
-				field.Invalid(
-					field.NewPath("spec").Child("configParams").Child("cpuCount"),
-					cp.CpuCount,
-					"cpuCount must be set when hugepages are specified",
-				),
-			)
-		}
-	}
+	// }
+
+	// ---- cpuCount sanity ----
+	// if cp != nil && cp.CpuCount <= 0 {
+	// 	validationErrs = append(validationErrs,
+	// 		field.Invalid(
+	// 			field.NewPath("spec").Child("configParams").Child("cpuCount"),
+	// 			cp.CpuCount,
+	// 			"cpuCount must be set when hugepages are specified",
+	// 		),
+	// 	)
+	// }
 
 	if len(validationErrs) > 0 {
 		return warnings, apierrors.NewInvalid(
@@ -476,7 +484,7 @@ func (cr *RacDatabase) validateAsmStorage() field.ErrorList {
 }
 
 // ValidateDelete implements webhook.CustomValidator
-func (r *RacDatabase) ValidateDelete(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
+func (r *RacDatabase) ValidateDelete(ctx context.Context, obj *RacDatabase) (admission.Warnings, error) {
 	racdatabaselog.Info("validate delete", "name", r.Name)
 	// Add delete validation logic if needed
 	return nil, nil
@@ -502,18 +510,12 @@ func (r *RacDatabase) validateUniqueIPAddresses() field.ErrorList {
 }
 
 // ValidateUpdate implements webhook.CustomValidator
-func (r *RacDatabase) ValidateUpdate(ctx context.Context, oldObj runtime.Object, newObj runtime.Object) (admission.Warnings, error) {
+func (r *RacDatabase) ValidateUpdate(ctx context.Context, oldObj, newObj *RacDatabase) (admission.Warnings, error) {
 	racdatabaselog.Info("validate update", "name", r.Name)
 
-	oldCr, ok := oldObj.(*RacDatabase)
-	if !ok {
-		return nil, fmt.Errorf("expected *RacDatabase for oldObj but got %T", oldObj)
-	}
+	oldCr := oldObj
 
-	newCr, ok := newObj.(*RacDatabase)
-	if !ok {
-		return nil, fmt.Errorf("expected *RacDatabase for newObj but got %T", newObj)
-	}
+	newCr := newObj
 
 	racdatabaselog.Info("validate update", "name", newCr.Name)
 
@@ -689,53 +691,6 @@ func (r *RacDatabase) ValidateUpdate(ctx context.Context, oldObj runtime.Object,
 		)
 	}
 
-	// ----- HUGE PAGES REQUIRE CPU + MEMORY -----
-	if hugeMem > 0 {
-
-		// memory mandatory
-		if memLimit == 0 {
-			validationErrs = append(validationErrs,
-				field.Required(
-					field.NewPath("spec").Child("resources").Child("limits").Child("memory"),
-					"memory limit is mandatory when hugepages are specified",
-				),
-			)
-		}
-
-		// cpu mandatory
-		var cpuLimit int64
-		if newCr.Spec.Resources != nil {
-			if cpuQ, ok := newCr.Spec.Resources.Limits[corev1.ResourceCPU]; ok {
-				cpuLimit = cpuQ.MilliValue()
-			}
-			if cpuLimit == 0 {
-				if cpuQ, ok := newCr.Spec.Resources.Requests[corev1.ResourceCPU]; ok {
-					cpuLimit = cpuQ.MilliValue()
-				}
-			}
-		}
-
-		if cpuLimit == 0 {
-			validationErrs = append(validationErrs,
-				field.Required(
-					field.NewPath("spec").Child("resources").Child("limits").Child("cpu"),
-					"cpu limit or request is mandatory when hugepages are specified",
-				),
-			)
-		}
-
-		// cpuCount mandatory
-		if cp != nil && cp.CpuCount <= 0 {
-			validationErrs = append(validationErrs,
-				field.Invalid(
-					field.NewPath("spec").Child("configParams").Child("cpuCount"),
-					cp.CpuCount,
-					"cpuCount must be set when hugepages are specified",
-				),
-			)
-		}
-	}
-
 	if len(validationErrs) > 0 {
 		return nil, apierrors.NewInvalid(
 			schema.GroupKind{Group: "database.oracle.com", Kind: "RacDatabase"},
@@ -745,7 +700,6 @@ func (r *RacDatabase) ValidateUpdate(ctx context.Context, oldObj runtime.Object,
 	return warnings, nil
 }
 
-// validateUniquePorts ensures NodePort and service ports do not conflict.
 // validateUniquePorts ensures NodePort and service ports do not conflict.
 func (r *RacDatabase) validateUniquePorts() field.ErrorList {
 	var validationErrs field.ErrorList
@@ -774,7 +728,6 @@ func (r *RacDatabase) validateUniquePorts() field.ErrorList {
 	return validationErrs
 }
 
-// validateSshSecret verifies SSH secret references and required fields.
 // validateSshSecret verifies SSH secret references and required fields.
 func (r *RacDatabase) validateSshSecret() field.ErrorList {
 
@@ -808,60 +761,90 @@ func (r *RacDatabase) validateSshSecret() field.ErrorList {
 }
 
 // validateDbSecret checks database secret configuration for completeness.
-// validateDbSecret checks database secret configuration for completeness.
 func (r *RacDatabase) validateDbSecret() field.ErrorList {
 
 	var validationErrs field.ErrorList
 
-	if r.Spec.SshKeySecret != nil {
-		if r.Spec.DbSecret.Name != "" && strings.ToLower(r.Spec.DbSecret.EncryptionType) != "base64" {
-			if r.Spec.DbSecret.KeyFileName == "" {
-				validationErrs = append(validationErrs, field.Invalid(field.NewPath("spec").Child("DbSecret").Child("KeyFileName"), r.Spec.DbSecret.KeyFileName,
-					"KeyFileName cannot be set to empty"))
-			}
-
-			if r.Spec.DbSecret.PwdFileName == "" {
-				validationErrs = append(validationErrs, field.Invalid(field.NewPath("spec").Child("DbSecret").Child("PwdFileName"), r.Spec.DbSecret.PwdFileName,
-					"PwdFileName cannot be set to empty"))
-			}
-
-		}
+	if r.Spec.DbSecret == nil {
+		return nil
 	}
-	if len(validationErrs) > 0 {
+
+	/*
+		if r.Spec.DbSecret.SecretKey != "" {
+			return nil
+		}
+	*/
+
+	// legacy encrypted mode
+	if r.Spec.DbSecret.KeyFileName != "" || r.Spec.DbSecret.PwdFileName != "" {
+
+		if r.Spec.DbSecret.KeyFileName == "" {
+			validationErrs = append(validationErrs,
+				field.Invalid(field.NewPath("spec").Child("DbSecret").Child("KeyFileName"),
+					r.Spec.DbSecret.KeyFileName,
+					"KeyFileName cannot be empty when using encrypted secret"))
+		}
+
+		if r.Spec.DbSecret.PwdFileName == "" {
+			validationErrs = append(validationErrs,
+				field.Invalid(field.NewPath("spec").Child("DbSecret").Child("PwdFileName"),
+					r.Spec.DbSecret.PwdFileName,
+					"PwdFileName cannot be empty when using encrypted secret"))
+		}
+
 		return validationErrs
 	}
 
-	return nil
+	validationErrs = append(validationErrs,
+		field.Invalid(field.NewPath("spec").Child("DbSecret"),
+			r.Spec.DbSecret,
+			"either 'key' OR ('keyFileName' and 'pwdFileName') must be specified"))
+
+	return validationErrs
 }
 
-// validateTdeSecret validates TDE wallet secret references.
-// validateTdeSecret validates TDE wallet secret references.
 func (r *RacDatabase) validateTdeSecret() field.ErrorList {
 
 	var validationErrs field.ErrorList
 
-	if r.Spec.TdeWalletSecret != nil {
-		if r.Spec.TdeWalletSecret.Name != "" && strings.ToLower(r.Spec.TdeWalletSecret.EncryptionType) != "base64" {
-			if r.Spec.TdeWalletSecret.KeyFileName == "" {
-				validationErrs = append(validationErrs, field.Invalid(field.NewPath("spec").Child("TdeWalletSecret").Child("KeyFileName"), r.Spec.TdeWalletSecret.KeyFileName,
-					"KeyFileName cannot be set to empty"))
-			}
-
-			if r.Spec.DbSecret.PwdFileName == "" {
-				validationErrs = append(validationErrs, field.Invalid(field.NewPath("spec").Child("TdeWalletSecret").Child("PwdFileName"), r.Spec.TdeWalletSecret.PwdFileName,
-					"PwdFileName cannot be set to empty"))
-			}
-
-		}
+	if r.Spec.TdeWalletSecret == nil {
+		return nil
 	}
-	if len(validationErrs) > 0 {
+
+	/*
+		if r.Spec.TdeWalletSecret.SecretKey != "" {
+			return nil
+		}
+	*/
+
+	// legacy encrypted mode
+	if r.Spec.TdeWalletSecret.KeyFileName != "" || r.Spec.TdeWalletSecret.PwdFileName != "" {
+
+		if r.Spec.TdeWalletSecret.KeyFileName == "" {
+			validationErrs = append(validationErrs,
+				field.Invalid(field.NewPath("spec").Child("TdeWalletSecret").Child("KeyFileName"),
+					r.Spec.TdeWalletSecret.KeyFileName,
+					"KeyFileName cannot be empty when using encrypted secret"))
+		}
+
+		if r.Spec.TdeWalletSecret.PwdFileName == "" {
+			validationErrs = append(validationErrs,
+				field.Invalid(field.NewPath("spec").Child("TdeWalletSecret").Child("PwdFileName"),
+					r.Spec.TdeWalletSecret.PwdFileName,
+					"PwdFileName cannot be empty when using encrypted secret"))
+		}
+
 		return validationErrs
 	}
 
-	return nil
+	validationErrs = append(validationErrs,
+		field.Invalid(field.NewPath("spec").Child("TdeWalletSecret"),
+			r.Spec.TdeWalletSecret,
+			"either 'key' OR ('keyFileName' and 'pwdFileName') must be specified"))
+
+	return validationErrs
 }
 
-// validateServiceSpecs validates RAC service configuration settings.
 // validateServiceSpecs validates RAC service configuration settings.
 func (r *RacDatabase) validateServiceSpecs() field.ErrorList {
 
@@ -942,7 +925,6 @@ func (r *RacDatabase) validateServiceSpecs() field.ErrorList {
 	return nil
 }
 
-// validatePrivateIPSpecs ensures private network specs are well formed.
 // validatePrivateIPSpecs ensures private network specs are well formed.
 func (r *RacDatabase) validatePrivateIPSpecs() field.ErrorList {
 
@@ -1272,12 +1254,50 @@ func (r *RacDatabase) validateGeneric() field.ErrorList {
 		}
 
 		if !utils.CheckStatusFlag(r.Spec.UseNfsforSwStorage) {
+
+			// PVC mode
+			/*
+				if cfg.SwStagePvc != "" || cfg.SwStagePvcMountLocation != "" {
+
+					if cfg.SwStagePvc == "" {
+						validationErrs = append(validationErrs,
+							field.Invalid(
+								field.NewPath("spec").Child("ConfigParams").Child("swStagePvc"),
+								cfg.SwStagePvc,
+								"swStagePvc must be specified when using PVC staging",
+							))
+					}
+
+					if cfg.SwStagePvcMountLocation == "" {
+						validationErrs = append(validationErrs,
+							field.Invalid(
+								field.NewPath("spec").Child("ConfigParams").Child("swStagePvcMountLocation"),
+								cfg.SwStagePvcMountLocation,
+								"swStagePvcMountLocation must be specified when using PVC staging",
+							))
+					}
+
+					if cfg.HostSwStageLocation != "" {
+						validationErrs = append(validationErrs,
+							field.Invalid(
+								field.NewPath("spec").Child("ConfigParams").Child("hostSwStageLocation"),
+								cfg.HostSwStageLocation,
+								"hostSwStageLocation cannot be used when swStagePvc is specified",
+							))
+					}
+
+					return validationErrs
+				}
+			*/
+			//END
+
+			// Host mode
 			if cfg.HostSwStageLocation == "" {
 				validationErrs = append(validationErrs,
 					field.Invalid(
-						field.NewPath("spec").Child("ConfigParams").Child("HostSwStageLocation"),
-						cfg.HostSwStageLocation,
-						"HostSwStageLocation and StorageClass both cannot be empty. You must set one of them.",
+						field.NewPath("spec").Child("ConfigParams"),
+						cfg,
+						"either (swStagePvc + swStagePvcMountLocation) OR hostSwStageLocation must be specified",
 					))
 			}
 		}

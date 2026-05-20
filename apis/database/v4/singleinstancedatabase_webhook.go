@@ -39,17 +39,53 @@
 package v4
 
 import (
+	"context"
+
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 // log is for logging in this package.
 var singleinstancedatabaselog = logf.Log.WithName("singleinstancedatabase-resource")
 
 func (r *SingleInstanceDatabase) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).
-		For(r).
+
+	return ctrl.NewWebhookManagedBy[*SingleInstanceDatabase](mgr, r).
+		WithDefaulter(r).
+		WithValidator(r).
 		Complete()
 }
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
+// Ensure the CRD implements the generic admission interfaces
+var _ admission.Defaulter[*SingleInstanceDatabase] = &SingleInstanceDatabase{}
+var _ admission.Validator[*SingleInstanceDatabase] = &SingleInstanceDatabase{}
+
+// Default implements admission.Defaulter[*SingleInstanceDatabase]
+func (r *SingleInstanceDatabase) Default(ctx context.Context, obj *SingleInstanceDatabase) error {
+	singleinstancedatabaselog.Info("Defaulting for SingleInstanceDatabase", "name", obj.Name)
+
+	// Example: Set default database edition if empty
+	if obj.Spec.Edition == "" {
+		obj.Spec.Edition = "Enterprise"
+	}
+
+	return nil
+}
+
+// ValidateCreate implements admission.Validator[*SingleInstanceDatabase]
+func (r *SingleInstanceDatabase) ValidateCreate(ctx context.Context, obj *SingleInstanceDatabase) (admission.Warnings, error) {
+	singleinstancedatabaselog.Info("ValidateCreate for SingleInstanceDatabase", "name", obj.Name)
+	return nil, nil
+}
+
+// ValidateUpdate implements admission.Validator[*SingleInstanceDatabase]
+func (r *SingleInstanceDatabase) ValidateUpdate(ctx context.Context, oldObj, newObj *SingleInstanceDatabase) (admission.Warnings, error) {
+	singleinstancedatabaselog.Info("ValidateUpdate for SingleInstanceDatabase", "name", newObj.Name)
+	return nil, nil
+}
+
+// ValidateDelete implements admission.Validator[*SingleInstanceDatabase]
+func (r *SingleInstanceDatabase) ValidateDelete(ctx context.Context, obj *SingleInstanceDatabase) (admission.Warnings, error) {
+	return nil, nil
+}

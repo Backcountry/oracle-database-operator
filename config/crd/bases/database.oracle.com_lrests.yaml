@@ -115,51 +115,6 @@ spec:
                 required:
                 - secret
                 type: object
-              cdbTlsCat:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              cdbTlsCrt:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              cdbTlsKey:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
               clusterIp:
                 default: false
                 type: boolean
@@ -247,41 +202,15 @@ spec:
                 required:
                 - secret
                 type: object
+              tnsAlias:
+                type: string
+              tnsNames:
+                type: string
               trace_level_client:
                 default: 0
                 type: integer
               tracelevel:
                 type: integer
-              webServerPwd:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              webServerUser:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
             required:
             - passwordProtection
             type: object
@@ -299,6 +228,8 @@ spec:
                 type: string
               status:
                 type: boolean
+              tnsstring:
+                type: string
             required:
             - phase
             - status

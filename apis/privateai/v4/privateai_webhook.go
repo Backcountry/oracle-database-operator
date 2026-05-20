@@ -43,26 +43,26 @@ import (
 	"fmt"
 	"strconv"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// nolint:unused
 // log is for logging in this package.
 var privateailog = logf.Log.WithName("privateai-resource")
 
 // SetupPrivateAiWebhookWithManager registers the webhook for PrivateAi in the manager.
 func (r *PrivateAi) SetupPrivateAiWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).For(&PrivateAi{}).
-		WithValidator(&PrivateAiCustomValidator{}).
-		WithDefaulter(&PrivateAiCustomDefaulter{}).
+	// 1. Add generic type parameter [*PrivateAi] and pass (mgr, r)
+	return ctrl.NewWebhookManagedBy[*PrivateAi](mgr, r).
+		WithValidator(&PrivateAi{}).
+		WithDefaulter(&PrivateAi{}).
 		Complete()
 }
 
-// TODO(user): EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
+// 2. Ensure your CustomValidator and CustomDefaulter implementations use admission interfaces
+var _ admission.Validator[*PrivateAi] = &PrivateAi{}
+var _ admission.Defaulter[*PrivateAi] = &PrivateAi{}
 
 // +kubebuilder:webhook:path=/mutate-privateai-oracle-com-v4-privateai,mutating=true,failurePolicy=fail,sideEffects=None,groups=privateai.oracle.com,resources=privateais,verbs=create;update,versions=v4,name=mprivateai-v4.kb.io,admissionReviewVersions=v1
 
@@ -71,19 +71,11 @@ func (r *PrivateAi) SetupPrivateAiWebhookWithManager(mgr ctrl.Manager) error {
 //
 // NOTE: The +kubebuilder:object:generate=false marker prevents controller-gen from generating DeepCopy methods,
 // as it is used only for temporary operations and does not need to be deeply copied.
-type PrivateAiCustomDefaulter struct {
-	// TODO(user): Add more fields as needed for defaulting
-}
-
-var _ webhook.CustomDefaulter = &PrivateAiCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind PrivateAi.
-func (d *PrivateAiCustomDefaulter) Default(ctx context.Context, obj runtime.Object) error {
-	privateai, ok := obj.(*PrivateAi)
+func (d *PrivateAi) Default(ctx context.Context, obj *PrivateAi) error {
+	privateai := obj
 
-	if !ok {
-		return fmt.Errorf("expected an PrivateAi object but got %T", obj)
-	}
 	privateailog.Info("Defaulting for PrivateAi", "name", privateai.GetName())
 
 	// TODO(user): fill in your defaulting logic.
@@ -143,7 +135,6 @@ func (d *PrivateAiCustomDefaulter) Default(ctx context.Context, obj runtime.Obje
 	return nil
 }
 
-// TODO(user): change verbs to "verbs=create;update;delete" if you want to enable deletion validation.
 // NOTE: The 'path' attribute must follow a specific pattern and should not be modified directly here.
 // Modifying the path for an invalid path can cause API server errors; failing to locate the webhook.
 // +kubebuilder:webhook:path=/validate-privateai-oracle-com-v4-privateai,mutating=false,failurePolicy=fail,sideEffects=None,groups=privateai.oracle.com,resources=privateais,verbs=create;update,versions=v4,name=vprivateai-v4.kb.io,admissionReviewVersions=v1
@@ -157,14 +148,10 @@ type PrivateAiCustomValidator struct {
 	// TODO(user): Add more fields as needed for validation
 }
 
-var _ webhook.CustomValidator = &PrivateAiCustomValidator{}
-
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type PrivateAi.
-func (v *PrivateAiCustomValidator) ValidateCreate(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
-	privateai, ok := obj.(*PrivateAi)
-	if !ok {
-		return nil, fmt.Errorf("expected a PrivateAi object but got %T", obj)
-	}
+func (v *PrivateAi) ValidateCreate(ctx context.Context, obj *PrivateAi) (admission.Warnings, error) {
+	privateai := obj
+
 	privateailog.Info("Validation for PrivateAi upon creation", "name", privateai.GetName())
 
 	pstatus, _ := strconv.ParseBool(privateai.Spec.PaiEnableAuthentication)
@@ -180,11 +167,9 @@ func (v *PrivateAiCustomValidator) ValidateCreate(ctx context.Context, obj runti
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type PrivateAi.
-func (v *PrivateAiCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	privateai, ok := newObj.(*PrivateAi)
-	if !ok {
-		return nil, fmt.Errorf("expected a PrivateAi object for the newObj but got %T", newObj)
-	}
+func (v *PrivateAi) ValidateUpdate(ctx context.Context, oldObj, newObj *PrivateAi) (admission.Warnings, error) {
+	privateai := newObj
+
 	privateailog.Info("Validation for PrivateAi upon update", "name", privateai.GetName())
 	pstatus, _ := strconv.ParseBool(privateai.Spec.PaiEnableAuthentication)
 	if pstatus {
@@ -199,14 +184,10 @@ func (v *PrivateAiCustomValidator) ValidateUpdate(ctx context.Context, oldObj, n
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type PrivateAi.
-func (v *PrivateAiCustomValidator) ValidateDelete(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
-	privateai, ok := obj.(*PrivateAi)
-	if !ok {
-		return nil, fmt.Errorf("expected a PrivateAi object but got %T", obj)
-	}
-	privateailog.Info("Validation for PrivateAi upon deletion", "name", privateai.GetName())
+func (v *PrivateAi) ValidateDelete(ctx context.Context, obj *PrivateAi) (admission.Warnings, error) {
+	privateai := obj
 
-	// TODO(user): fill in your validation logic upon object deletion.
+	privateailog.Info("Validation for PrivateAi upon deletion", "name", privateai.GetName())
 
 	return nil, nil
 }

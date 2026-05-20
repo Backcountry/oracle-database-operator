@@ -3556,6 +3556,10 @@ spec:
                                         type: integer
                                       signerName:
                                         type: string
+                                      userAnnotations:
+                                        additionalProperties:
+                                          type: string
+                                        type: object
                                     required:
                                     - keyType
                                     - signerName
@@ -6059,6 +6063,10 @@ spec:
                                         type: integer
                                       signerName:
                                         type: string
+                                      userAnnotations:
+                                        additionalProperties:
+                                          type: string
+                                        type: object
                                     required:
                                     - keyType
                                     - signerName
@@ -8562,6 +8570,10 @@ spec:
                                         type: integer
                                       signerName:
                                         type: string
+                                      userAnnotations:
+                                        additionalProperties:
+                                          type: string
+                                        type: object
                                     required:
                                     - keyType
                                     - signerName
@@ -10045,51 +10057,6 @@ spec:
                 required:
                 - secret
                 type: object
-              cdbTlsCat:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              cdbTlsCrt:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              cdbTlsKey:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
               clusterIp:
                 default: false
                 type: boolean
@@ -10177,41 +10144,15 @@ spec:
                 required:
                 - secret
                 type: object
+              tnsAlias:
+                type: string
+              tnsNames:
+                type: string
               trace_level_client:
                 default: 0
                 type: integer
               tracelevel:
                 type: integer
-              webServerPwd:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              webServerUser:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
             required:
             - passwordProtection
             type: object
@@ -10229,6 +10170,8 @@ spec:
                 type: string
               status:
                 type: boolean
+              tnsstring:
+                type: string
             required:
             - phase
             - status
@@ -10373,8 +10316,10 @@ spec:
               alterSystem:
                 type: string
               alterSystemParameter:
+                maxLength: 20
                 type: string
               alterSystemValue:
+                maxLength: 4000
                 type: string
               asClone:
                 type: boolean
@@ -10413,57 +10358,13 @@ spec:
                 - KEEP
                 type: string
               fileNameConversions:
+                maxLength: 513
                 type: string
               getScript:
                 default: false
                 type: boolean
               imperativeLrpdbDeletion:
                 type: boolean
-              lrpdbTlsCat:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              lrpdbTlsCrt:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              lrpdbTlsKey:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
               modifyOption:
                 enum:
                 - IMMEDIATE
@@ -10475,6 +10376,8 @@ spec:
               modifyOption2:
                 default: NONE
                 type: string
+              monitorinitparameter:
+                type: boolean
               parameterScope:
                 type: string
               passwordProtection:
@@ -10497,6 +10400,8 @@ spec:
                 - RESET
                 - NONE
                 type: string
+              pdbappuser:
+                type: string
               pdbconfigmap:
                 type: string
               plsqlexemode:
@@ -10507,6 +10412,7 @@ spec:
                 default: true
                 type: boolean
               sourceFileNameConversions:
+                maxLength: 513
                 type: string
               sparseClonePath:
                 type: string
@@ -10557,40 +10463,10 @@ spec:
               unlimitedStorage:
                 default: true
                 type: boolean
-              webServerPwd:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
-              webServerUser:
-                properties:
-                  secret:
-                    properties:
-                      key:
-                        type: string
-                      secretName:
-                        type: string
-                    required:
-                    - key
-                    - secretName
-                    type: object
-                required:
-                - secret
-                type: object
               xmlFileName:
+                maxLength: 513
                 type: string
             required:
-            - imperativeLrpdbDeletion
             - passwordProtection
             type: object
           status:
@@ -12478,6 +12354,36 @@ spec:
             type: object
           spec:
             properties:
+              accessLogPersistence:
+                properties:
+                  accessMode:
+                    default: ReadWriteOnce
+                    enum:
+                    - ReadWriteOnce
+                    - ReadWriteMany
+                    type: string
+                  size:
+                    default: 2Gi
+                    type: string
+                  storageClass:
+                    type: string
+                  volumeName:
+                    type: string
+                type: object
+              automountServiceAccountToken:
+                default: false
+                type: boolean
+              commonMetadata:
+                properties:
+                  additionalAnnotations:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  additionalLabels:
+                    additionalProperties:
+                      type: string
+                    type: object
+                type: object
               encPrivKey:
                 properties:
                   passwordKey:
@@ -12569,6 +12475,9 @@ spec:
                   feature.grahpql.max.nesting.depth:
                     format: int32
                     type: integer
+                  feature.graphql.max.nesting.depth:
+                    format: int32
+                    type: integer
                   icap.port:
                     format: int32
                     type: integer
@@ -12579,9 +12488,23 @@ spec:
                     type: string
                   instance.api.enabled:
                     type: boolean
+                  instanceAPIAdminSecret:
+                    properties:
+                      passwordKey:
+                        default: password
+                        type: string
+                      secretName:
+                        type: string
+                    required:
+                    - secretName
+                    type: object
+                  instanceAPIAdminUser:
+                    default: instance_api_admin
+                    type: string
                   log.procedure:
                     type: boolean
                   mongo.enabled:
+                    default: false
                     type: boolean
                   mongo.idle.timeout:
                     type: string
@@ -12615,6 +12538,9 @@ spec:
                     type: integer
                   security.verifySSL:
                     type: boolean
+                  standalone.access.log.retainDays:
+                    format: int32
+                    type: integer
                   standalone.context.path:
                     default: /ords
                     type: string
@@ -12634,6 +12560,7 @@ spec:
                     type: string
                 type: object
               image:
+                default: container-registry.oracle.com/database/ords:latest
                 type: string
               imagePullPolicy:
                 default: IfNotPresent
@@ -12644,6 +12571,22 @@ spec:
                 type: string
               imagePullSecrets:
                 type: string
+              jdkJavaOptions:
+                type: string
+              podTemplate:
+                properties:
+                  metadata:
+                    properties:
+                      additionalAnnotations:
+                        additionalProperties:
+                          type: string
+                        type: object
+                      additionalLabels:
+                        additionalProperties:
+                          type: string
+                        type: object
+                    type: object
+                type: object
               poolSettings:
                 items:
                   properties:
@@ -12790,6 +12733,7 @@ spec:
                       - proxied
                       type: string
                     poolName:
+                      pattern: ^[a-z0-9._-]+$
                       type: string
                     procedure.preProcess:
                       type: string
@@ -12846,8 +12790,69 @@ spec:
                 format: int32
                 minimum: 1
                 type: integer
+              resources:
+                properties:
+                  claims:
+                    items:
+                      properties:
+                        name:
+                          type: string
+                        request:
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    type: object
+                type: object
+              service:
+                properties:
+                  metadata:
+                    properties:
+                      additionalAnnotations:
+                        additionalProperties:
+                          type: string
+                        type: object
+                      additionalLabels:
+                        additionalProperties:
+                          type: string
+                        type: object
+                    type: object
+                type: object
               serviceAccountName:
                 type: string
+              workload:
+                properties:
+                  metadata:
+                    properties:
+                      additionalAnnotations:
+                        additionalProperties:
+                          type: string
+                        type: object
+                      additionalLabels:
+                        additionalProperties:
+                          type: string
+                        type: object
+                    type: object
+                type: object
               workloadType:
                 default: Deployment
                 enum:
@@ -12905,6 +12910,9 @@ spec:
               mongoPort:
                 format: int32
                 type: integer
+              observedGeneration:
+                format: int64
+                type: integer
               ordsInstalled:
                 type: boolean
               ordsVersion:
@@ -12915,8 +12923,6 @@ spec:
                 type: string
               workloadType:
                 type: string
-            required:
-            - restartRequired
             type: object
         type: object
     served: true
@@ -17004,6 +17010,12 @@ rules:
   - update
   - watch
 - apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases
@@ -17391,8 +17403,7 @@ webhooks:
     - dbcssystems
   sideEffects: None
 - admissionReviewVersions:
-  - v4
-  - v1beta1
+  - v1
   clientConfig:
     service:
       name: oracle-database-operator-webhook-service
@@ -17412,8 +17423,7 @@ webhooks:
     - lrests
   sideEffects: None
 - admissionReviewVersions:
-  - v4
-  - v1beta1
+  - v1
   clientConfig:
     service:
       name: oracle-database-operator-webhook-service
@@ -17512,26 +17522,6 @@ webhooks:
     - UPDATE
     resources:
     - dataguardbrokers
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: oracle-database-operator-webhook-service
-      namespace: oracle-database-operator-system
-      path: /mutate-database-oracle-com-v4-dbcssystem
-  failurePolicy: Fail
-  name: mdbcssystemv1alpha1.kb.io
-  rules:
-  - apiGroups:
-    - database.oracle.com
-    apiVersions:
-    - v4
-    operations:
-    - CREATE
-    - UPDATE
-    resources:
-    - dbcssystems
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -17709,6 +17699,26 @@ webhooks:
     service:
       name: oracle-database-operator-webhook-service
       namespace: oracle-database-operator-system
+      path: /validate-database-oracle-com-v4-dataguardbroker
+  failurePolicy: Fail
+  name: vdataguardbrokerv4.kb.io
+  rules:
+  - apiGroups:
+    - database.oracle.com
+    apiVersions:
+    - v4
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - dataguardbrokers
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: oracle-database-operator-webhook-service
+      namespace: oracle-database-operator-system
       path: /validate-database-oracle-com-v4-dbcssystem
   failurePolicy: Fail
   name: vdbcssystemv4.kb.io
@@ -17725,8 +17735,7 @@ webhooks:
     - dbcssystems
   sideEffects: None
 - admissionReviewVersions:
-  - v4
-  - v1beta1
+  - v1
   clientConfig:
     service:
       name: oracle-database-operator-webhook-service
@@ -17786,27 +17795,6 @@ webhooks:
     - DELETE
     resources:
     - oraclerestarts
-  sideEffects: None
-- admissionReviewVersions:
-  - v1
-  clientConfig:
-    service:
-      name: oracle-database-operator-webhook-service
-      namespace: oracle-database-operator-system
-      path: /validate-database-oracle-com-v4-racdatabase
-  failurePolicy: Fail
-  name: vracdatabase.kb.io
-  rules:
-  - apiGroups:
-    - database.oracle.com
-    apiVersions:
-    - v4
-    operations:
-    - CREATE
-    - UPDATE
-    - DELETE
-    resources:
-    - racdatabases
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -18038,8 +18026,8 @@ spec:
         - /manager
         env:
         - name: WATCH_NAMESPACE
-          value: ""
-        image: container-registry.oracle.com/database/operator:latest
+          value: "cdbnamespace,pdbnamespace"
+        image: lin.ocir.io/intsanjaysingh/operator/mmalvezz_lrest_2.2:intmon_latest
         imagePullPolicy: Always
         name: manager
         ports:

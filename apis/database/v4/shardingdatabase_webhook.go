@@ -46,12 +46,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -61,33 +59,25 @@ var totalShard int32 = 0
 var shardingdatabaselog = logf.Log.WithName("shardingdatabase-resource")
 
 func (r *ShardingDatabase) SetupWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).
-		For(&ShardingDatabase{}).
-    WithDefaulter(r).
+	return ctrl.NewWebhookManagedBy[*ShardingDatabase](mgr, r).
+		WithDefaulter(r).
 		WithValidator(r).
 		Complete()
 }
 
-var _ webhook.CustomDefaulter = &ShardingDatabase{}
-
-
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
+// Update the interface guard to the generic admission package
+var _ admission.Defaulter[*ShardingDatabase] = &ShardingDatabase{}
+var _ admission.Validator[*ShardingDatabase] = &ShardingDatabase{}
 
 //+kubebuilder:webhook:path=/mutate-database-oracle-com-v4-shardingdatabase,mutating=true,failurePolicy=fail,sideEffects=none,groups=database.oracle.com,resources=shardingdatabases,verbs=create;update,versions=v4,name=mshardingdatabasev4.kb.io,admissionReviewVersions=v1
 
 // Default implements webhook.Defaulter so a webhook will be registered for the type
-func (r *ShardingDatabase) Default(ctx context.Context, obj runtime.Object) error {
-
-  cr , ok :=  obj.(*ShardingDatabase)
-
- if  !ok {
-    return fmt.Errorf("xpected  obj.*ShardingDatabase but got %T", obj)
- }
+func (r *ShardingDatabase) Default(ctx context.Context, obj *ShardingDatabase) error {
+	cr := obj
 
 	shardingdatabaselog.Info("default", "name", cr.Name)
 
 	var replicas int32
-
 
 	// TODO(user): fill in your defaulting logic.
 	if cr.Spec.GsmDevMode != "" {
@@ -126,38 +116,17 @@ func (r *ShardingDatabase) Default(ctx context.Context, obj runtime.Object) erro
 	return nil
 }
 
-// TODO(user): change verbs to "verbs=create;update;delete" if you want to enable deletion validation.
 //+kubebuilder:webhook:verbs=create;update;delete,path=/validate-database-oracle-com-v4-shardingdatabase,mutating=false,failurePolicy=fail,sideEffects=None,groups=database.oracle.com,resources=shardingdatabases,versions=v4,name=vshardingdatabasev4.kb.io,admissionReviewVersions={v1}
 
-var _ webhook.CustomValidator = &ShardingDatabase{}
+var _ admission.Validator[*ShardingDatabase] = &ShardingDatabase{}
 
 // ValidateCreate implements webhook.Validator so a webhook will be registered for the type
-func (r *ShardingDatabase) ValidateCreate(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
+func (r *ShardingDatabase) ValidateCreate(ctx context.Context, obj *ShardingDatabase) (admission.Warnings, error) {
 	shardingdatabaselog.Info("validate create", "name", r.Name)
 
-	// TODO(user): fill in your validation logic upon object creation.
-	// Check Secret configuration
 	var validationErr field.ErrorList
 	var validationErrs1 field.ErrorList
-  cr , ok :=  obj.(*ShardingDatabase)
-
- if  !ok {
-//    return fmt.Errorf("xpected  obj.*ShardingDatabase but got %T", obj)
-    validationErr = append(validationErr,field.Invalid(field.NewPath("obj"),"obj","Expected  obj.*ShardingDatabase."))
-	  return nil, apierrors.NewInvalid(
-	  	schema.GroupKind{Group: "database.oracle.com", Kind: "ShardingDatabase"},
-  		cr.Name, validationErr)
- }
-
-
-	//namespaces := db.GetWatchNamespaces()
-	//_, containsNamespace := namespaces[r.Namespace]
-	// Check if the allowed namespaces maps contains the required namespace
-	//	if len(namespaces) != 0 && !containsNamespace {
-	//	validationErr = append(validationErr,
-	//		field.Invalid(field.NewPath("metadata").Child("namespace"), r.Namespace,
-	//			"Oracle database operator doesn't watch over this namespace"))
-	//}
+	cr := obj
 
 	if cr.Spec.DbSecret == nil {
 		validationErr = append(validationErr,
@@ -257,7 +226,7 @@ func (r *ShardingDatabase) ValidateCreate(ctx context.Context, obj runtime.Objec
 }
 
 // ValidateUpdate implements webhook.Validator so a webhook will be registered for the type
-func (r *ShardingDatabase) ValidateUpdate(ctx context.Context, old, newObj runtime.Object) (admission.Warnings, error) {
+func (r *ShardingDatabase) ValidateUpdate(ctx context.Context, oldObj, newObj *ShardingDatabase) (admission.Warnings, error) {
 	shardingdatabaselog.Info("validate update", "name", r.Name)
 
 	// TODO(user): fill in your validation logic upon object update.
@@ -265,7 +234,7 @@ func (r *ShardingDatabase) ValidateUpdate(ctx context.Context, old, newObj runti
 }
 
 // ValidateDelete implements webhook.Validator so a webhook will be registered for the type
-func (r *ShardingDatabase) ValidateDelete(ctx context.Context, obj runtime.Object) (admission.Warnings, error) {
+func (r *ShardingDatabase) ValidateDelete(ctx context.Context, obj *ShardingDatabase) (admission.Warnings, error) {
 	shardingdatabaselog.Info("validate delete", "name", r.Name)
 
 	// TODO(user): fill in your validation logic upon object deletion.
