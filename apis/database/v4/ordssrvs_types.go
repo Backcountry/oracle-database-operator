@@ -68,6 +68,7 @@ type OrdsSrvsSpec struct {
 	//+kubebuilder:default=IfNotPresent
 	ImagePullPolicy corev1.PullPolicy `json:"imagePullPolicy,omitempty"`
 
+	// Deprecated: ImagePullSecrets is not used by the OrdsSrvs controller and will be removed in a future API version.
 	// Specifies the Secret Name for pulling the ORDS container image
 	ImagePullSecrets string `json:"imagePullSecrets,omitempty"`
 
@@ -77,6 +78,9 @@ type OrdsSrvsSpec struct {
 
 	// Specify the storage attributes for the access log PersistenceVolumeClaim
 	AccessLogPersistence OrdsSrvsPersistence `json:"accessLogPersistence,omitempty"`
+
+	// Specifies the sidecar that forwards HTTP access logs to stdout
+	AccessLogForwarder OrdsSrvsAccessLogForwarder `json:"accessLogForwarder,omitempty"`
 
 	// Specifies JVM options to pass via JDK_JAVA_OPTIONS.
 	JdkJavaOptions string `json:"jdkJavaOptions,omitempty"`
@@ -287,12 +291,14 @@ type GlobalSettings struct {
 	// Specify whether to download APEX installation files
 	// This setting will be ignored for ADB
 	// This is not written to ORDS global settings.
+	// Deprecated: use apex.installation.persistence with a pre-staged APEX installation artifact.
 	//+kubebuilder:default:=false
 	APEXDownload bool `json:"apex.download,omitempty"`
 
 	// Specify the url to download APEX installation files
 	// This setting will be ignored for ADB
 	// This is not written to ORDS global settings.
+	// Deprecated: stage APEX installation files with apex.installation.persistence.
 	//+kubebuilder:default:="https://download.oracle.com/otn_software/apex/apex-latest.zip"
 	APEXDownloadURL string `json:"apex.download.url,omitempty"`
 
@@ -421,6 +427,16 @@ type OrdsSrvsPersistence struct {
 	VolumeName string `json:"volumeName,omitempty"`
 	//VolumeClaimAnnotation string `json:"volumeClaimAnnotation,omitempty"`
 	//SetWritePermissions   *bool  `json:"setWritePermissions,omitempty"`
+}
+
+// OrdsSrvsAccessLogForwarder specifies the sidecar that forwards HTTP access logs to stdout.
+type OrdsSrvsAccessLogForwarder struct {
+	// Specifies if HTTP access logs should be forwarded to sidecar stdout.
+	//+kubebuilder:default:=false
+	Enabled bool `json:"enabled,omitempty"`
+
+	// Container compute resource requirements for the access-log forwarder.
+	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
 // PoolSettings defines configuration for an ORDS pool.

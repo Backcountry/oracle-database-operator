@@ -27,6 +27,9 @@ spec:
     - jsonPath: .status.version
       name: Version
       type: string
+    deprecated: true
+    deprecationWarning: observability.oracle.com/v1 DatabaseObserver is deprecated;
+      use observability.oracle.com/v4.
     name: v1
     schema:
       openAPIV3Schema:
@@ -2534,6 +2537,9 @@ spec:
     - jsonPath: .status.version
       name: Version
       type: string
+    deprecated: true
+    deprecationWarning: observability.oracle.com/v1alpha1 DatabaseObserver is deprecated;
+      use observability.oracle.com/v4.
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -5053,6 +5059,9 @@ spec:
             type: object
           spec:
             properties:
+              automountServiceAccountToken:
+                default: false
+                type: boolean
               azureConfig:
                 properties:
                   configMap:

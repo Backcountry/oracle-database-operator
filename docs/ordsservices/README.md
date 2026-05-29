@@ -1,4 +1,4 @@
-# Oracle Rest Data Services (OrdsSrvs) Controller for Kubernetes -  ORDS Life cycle management
+# Oracle REST Data Services (OrdsSrvs) Controller for Kubernetes -  ORDS Lifecycle management
 
 ## Description
 
@@ -24,11 +24,11 @@ The custom OrdsSrvs resource supports the following configurations as a Deployme
 * Multiple OrdsSrvs resources, each with multiple database pools<sup>*</sup>
 * ORDS and APEX database schemas [automatic installation/upgrade](./autoupgrade.md)
 * Deploying ORDS with Central Configuration Server
-* Persistent ORDS HTTP access logs with configurable retention
+* HTTP access logs with stdout forwarding and configurable persistence
 
 <sup>*See [Limitations](#limitations)</sup>
 
-ORDS Version supported : 25.1.0+  
+ORDS Version supported : 25.1.0+
 OrdsSrvs controller supports the majority of ORDS configuration settings as per the [API Documentation](./api.md).
 
 
@@ -36,7 +36,7 @@ OrdsSrvs controller supports the majority of ORDS configuration settings as per 
 
  This chapter outlines the necessary requirements that must be satisfied to successfully deploy and operate the OrdsSrvs controller within your Kubernetes cluster.
 
-### Oracle Database Operator  
+### Oracle Database Operator
 
 Before installing the OrdsSrvs controller, ensure that the Oracle Database Operator (OraOperator) is installed in your Kubernetes environment. Please follow the detailed installation steps provided in the [README](https://github.com/oracle/oracle-database-operator/blob/main/README.md) to complete this process. The OraOperator must be properly configured and running, as OrdsSrvs depends on its services for functionality.
 
@@ -48,11 +48,11 @@ For step-by-step instructions and field descriptions, refer to the [API](./api.m
 </p>
 
 
-# Database Credentials Management
+## Database Credentials Management
 
 Credentials for Oracle REST Data Services (ORDS) can be supplied by delegating management to native Kubernetes Secrets, providing encrypted values, or using an Oracle Wallet.
 
-> **⚠️WARNING⚠️**   
+> **⚠️WARNING⚠️**
 >**Security Requirement:** When using the **K8s Secret** mode, please note that by default, Kubernetes Secrets are stored unencrypted in the API server's underlying data store (etcd). They are only Base64 encoded, which does not provide actual security. You must ensure secrets are protected at the Kubernetes level by following the [Good practices for Kubernetes Secrets](https://kubernetes.io/docs/concepts/security/secrets-good-practices/) in the official Kubernetes documentation.
 
 ### Credential Modes
@@ -60,14 +60,14 @@ Credentials for Oracle REST Data Services (ORDS) can be supplied by delegating m
 | Mode | Attributes | Encryption | Note |
 | :--- | :--- | :--- | :--- |
 | **Kubernetes Secret** | `spec.poolSettings."db.username"`<br>`spec.poolSettings."db.secret"` | Delegated to K8s Admin  | [Existing DB Example](./examples/existing_db.md) |
-| **Encrypted Secret** | `spec.EncPrivKey.secretName`<br>`spec.poolSettings."db.username"`<br>`spec.poolSettings."db.secret"` | RSA_OAEP | [Multi-pool Example](./examples/multi_pool.md) |
+| **Encrypted Secret** | `spec.encPrivKey.secretName`<br>`spec.poolSettings."db.username"`<br>`spec.poolSettings."db.secret"` | RSA_OAEP | [Multi-pool Example](./examples/multi_pool.md) |
 |**Pool Zip Wallet**|`spec.poolSettings.dbWalletSecret`<br>`spec.poolSettings."db.wallet.zip.service"`| mTLS Wallet (Zip)|[ADB Example](./examples/adb.md)|
 |**Shared Zip Wallets**|`spec.globalSettings.zipWalletsSecretName`<br>`spec.poolSettings.zipWalletName`<br>`spec.poolSettings."db.wallet.zip.service"`|mTLS Wallet (Zip)|[Wallets Example](examples/cc_zip_wallets.md)|
 
 
 * **Encryption at Rest:** Ensure that Encryption at Rest is enabled for your Kubernetes cluster's etcd to protect the underlying data of K8s Secrets.
 * **Rotate Credentials:** Rotate database passwords and Oracle Wallets regularly; always apply the principle of **least-privilege RBAC** to restrict access to sensitive secrets.
- 
+
 
 ### Database Connectivity Configuration
 The OrdsSrvs controller supports several connection methods to accommodate diverse deployment scenarios, including Oracle Databases running inside Kubernetes, external databases reachable from the cluster, on-premises environments, and cloud services such as Autonomous Database (ADB).
@@ -84,7 +84,7 @@ Depending on your security and networking requirements, connectivity can be esta
 ## Common configuration examples
 
 A few common configuration examples can be used to quickly familiarise yourself with the OrdsSrvs Custom Resource Definition.
-The "Conclusion" section of each example highlights specific settings to enable functionality that maybe of interest.
+The "Conclusion" section of each example highlights specific settings to enable functionality that may be of interest.
 
 * [Quick Start](./quickstart.md)
 * [Pre-existing Database](./examples/existing_db.md)
@@ -94,7 +94,7 @@ The "Conclusion" section of each example highlights specific settings to enable 
 * [Autonomous Database without the OraOperator](./examples/adb.md)
 * [Oracle API for MongoDB Support](./examples/mongo_api.md)
 * [ORDS and APEX database schemas automatic installation/upgrade](./autoupgrade.md)
-* [ORDS Access Log Persistence](./access_log.md)
+* [HTTP Access Logs](./access_log.md)
 * [Custom tnsnames.ora](./examples/tnsnames.md)
 * [Deploying ORDS with Central Configuration Server](./examples/central_configuration.md)
 * [Central Configuration Server with shared zip Wallets](./examples/cc_zip_wallets.md)
@@ -106,7 +106,7 @@ Running through all examples in the same Kubernetes cluster illustrates the abil
 ### Namespace Scoped Deployment
 
 For a dedicated namespace deployment of the OrdsSrvs controller, refer to the "Namespace Scoped Deployment" section in the OraOperator [README](https://github.com/oracle/oracle-database-operator/blob/main/README.md#2-namespace-scoped-deployment).
-The following examples demonstrate deploying the controller to the ordsnamespace namespace. 
+The following examples demonstrate deploying the controller to the ordsnamespace namespace.
 
 Create the namespace:
 
@@ -114,10 +114,10 @@ Create the namespace:
 kubectl create namespace ordsnamespace
 ```
 
-Apply namespace role binding [ordsnamespace-role-binding.yaml](./ordsnamespace-role-binding.yaml):
+Apply namespace role binding [ordsnamespace-role-binding.yaml](./examples/ordsnamespace-role-binding.yaml):
 
 ```bash
-kubectl apply -f ordsnamespace-role-binding.yaml
+kubectl apply -f examples/ordsnamespace-role-binding.yaml
 ```
 
 Edit OraOperator to add the namespace under WATCH_NAMESPACE:
@@ -128,7 +128,7 @@ Edit OraOperator to add the namespace under WATCH_NAMESPACE:
 
 ## OpenShift Security Context Constraints
 
-If you are deploying the OrdsSrvs controller on OpenShift, ensure that the appropriate Security Context Constraints (SCCs) are configured. This involves assigning privileged SCCs to the service accounts used by OrdsSrvs to permit required operations.
+If you are deploying the OrdsSrvs controller on OpenShift, ensure that the appropriate Security Context Constraints (SCCs) are configured. This involves assigning custom SCCs to the service accounts used by OrdsSrvs to permit required operations.
 
 ### Create a Service Account
 
@@ -145,10 +145,10 @@ metadata:
 
 ### Create a Custom Security Context Constraint (SCC)
 
-To configure the required security permissions, use the attached [YAML](./examples/ordssrvs-sa-scc.yaml) file to create a custom Security Context Constraint (SCC) and bind it to the "ordssrvs-sa" service account. 
+To configure the required security permissions, use the attached [YAML](./examples/ordssrvs-sa-scc.yaml) file to create a custom Security Context Constraint (SCC) and bind it to the "ordssrvs-sa" service account.
 This will ensure the service account has the necessary permissions for the OrdsSrvs controller to operate on OpenShift.
 
-### Set serviceAccountName in OrdsSrvs 
+### Set serviceAccountName in OrdsSrvs
 
 Ensure that the OrdsSrvs controller uses the dedicated service account you created. In the deployment manifest for OrdsSrvs, specify the serviceAccountName field with the name of your service account (e.g., ordssrvs-sa) as in this [example](./examples/ordssrvs.yaml).
 
@@ -169,13 +169,13 @@ spec:
 
 
 ## Change Log
-
-### Development
-
-* **Access Log Persistence**<br>
-Added support for persisting ORDS HTTP access logs with `spec.accessLogPersistence`, configuring retention with `spec.globalSettings."standalone.access.log.retainDays"`, and isolating log files per pod on shared PVCs. [Access Log Persistence](./access_log.md)
-
 ### Version 2.2 Candidate
+
+* **HTTP Access Log Forwarder**<br>
+Added support for forwarding HTTP access logs to a sidecar container stdout with `spec.accessLogForwarder`. [HTTP Access Logs](./access_log.md)
+
+* **HTTP Access Log Persistence**<br>
+Added support for persisting HTTP access logs with `spec.accessLogPersistence`, configuring retention with `spec.globalSettings."standalone.access.log.retainDays"`, and isolating log files per pod on shared PVCs. [HTTP Access Logs](./access_log.md)
 
 * **Instance API and Admin Password**  
 Added support for enabling the ORDS Instance API and bootstrapping the administrator user/password from a Kubernetes Secret through `spec.globalSettings.instanceAPIAdminUser`. [Instance API Example](./examples/instance_api.md)
@@ -190,14 +190,33 @@ Added support for configuring CPU and memory resource requests and limits for OR
 Added support for passing JVM options to ORDS through the `JDK_JAVA_OPTIONS` environment variable with `spec.jdkJavaOptions`.
 [Metadata and Resources Example](./examples/metadata_resources.md)
 
-* **GraphQL Parameter Syntax Fix**  
+* **BUG FIX: GraphQL Parameter Syntax**  
 Fixed the GraphQL configuration parameter syntax by supporting the correct property name `spec.globalSettings."feature.graphql.max.nesting.depth"`.
+
+* **BUG FIX: Image Pull Policy**  
+Fixed OrdsSrvs workloads to respect `spec.imagePullPolicy` instead of always using `IfNotPresent`.
+
+* **BUG FIX: OrdsSrvs API and Configuration Cleanup**<br>
+Fixed configuration generation for `spec.globalSettings."cache.metadata.graphql.expireAfterWrite"` and `spec.poolSettings."security.validationFunctionType"` so these settings are now written to the ORDS configuration.
+
+* **Operational Change: Stable Container Names**  
+OrdsSrvs pods now use stable container names for operational commands: `ordssrvs-init`, `ordssrvs-main`, and `ordssrvs-access-log-forwarder`. [Troubleshooting](./TROUBLESHOOTING.md)
+
+* **Deprecations**  
+  The following fields are deprecated in 2.2 and planned for removal in 2.3:
+  * Deprecated `spec.imagePullSecrets`  
+  the field is not used by the OrdsSrvs controller.
+  * Deprecated `spec.globalSettings."apex.download"` and `spec.globalSettings."apex.download.url"`.  
+  Use `spec.globalSettings."apex.installation.persistence"` with pre-staged APEX installation files instead.
+  * Deprecated `spec.globalSettings."feature.grahpql.max.nesting.depth"`.  
+  Use the corrected `spec.globalSettings."feature.graphql.max.nesting.depth"` spelling instead.
+
 
 
 ### Version 2.1
 
 * **Native Kubernetes Secret**
-The `encPrivKey` attribute is now optional; database passwords can be managed via native Kubernetes Secrets.  
+The `encPrivKey` attribute is now optional; database passwords can be managed via native Kubernetes Secrets.
 **⚠️WARNING⚠️** When using Kubernetes Secrets ensure secrets are protected at the Kubernetes level by following the [Good practices for Kubernetes Secrets](https://kubernetes.io/docs/concepts/security/secrets-good-practices/) in the official Kubernetes documentation.
 
 * **TNSAdminSecret**
@@ -209,32 +228,20 @@ New attributes `spec.globalSettings.zipWalletsSecretName` and `spec.poolSettings
 
 ### Version 2.0
 
-  - ORDS image 25.1+ 
-  - OpenShift installation 
-  - APEX installation files from download url or PersistenceVolume
+  - ORDS image 25.1+
+  - OpenShift installation
+  - APEX installation files from download URL or PersistentVolume
   - BUGFIX [#181 enhancement, init script refactoring and improved logging](https://github.com/oracle/oracle-database-operator/issues/181)
   - BUGFIX [#186 autoUpgradeORDS: true and autoUpgradeAPEX: false not working](https://github.com/oracle/oracle-database-operator/issues/186)
   - BUGFIX [#188 int64 for configuration settings of type Duration](https://github.com/oracle/oracle-database-operator/issues/188)
 
 ### Upgrading from 1.2 to 2.0
-Password secrets must be recreated when upgrading the operator from version 1.2 to 2.0.  
+Password secrets must be recreated when upgrading the operator from version 1.2 to 2.0.
 Secrets can be recreated either before or after the operator upgrade. Restarting the OrdsSrvs deployment is not required for this procedure; however, if the deployment does need to be restarted for any reason, ensure secrets are recreated first.
 
 ## Limitations
 
 When connecting to a mTLS enabled ADB and using the controller to retrieve the Wallet, it is currently not supported to have multiple, different databases supported by the single OrdsSrvs resource.  This is due to a requirement to set the `TNS_ADMIN` parameter at the Pod level ([#97](https://github.com/oracle/oracle-database-controller/issues/97)).
 
-## Troubleshooting 
-See [Troubleshooting](./TROUBLESHOOTING.md)
-
-## Contributing
-See [Contributing to this Repository](./CONTRIBUTING.md)
-
-## Reporting a Security Issue
-
-See [Reporting security vulnerabilities](./SECURITY.md)
-
-## License
-
-Copyright (c) 2025 Oracle and/or its affiliates.
-Released under the Universal Permissive License v1.0 as shown at [https://oss.oracle.com/licenses/upl/](https://oss.oracle.com/licenses/upl/)
+## Troubleshooting
+See [Troubleshooting](./TROUBLESHOOTING.md) for log commands and OrdsSrvs pod container names.

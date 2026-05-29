@@ -2,6 +2,7 @@ package controllers
 
 import (
 	api "github.com/oracle/oracle-database-operator/apis/observability/v4"
+	k8sutil "github.com/oracle/oracle-database-operator/commons/k8sutil"
 	constants "github.com/oracle/oracle-database-operator/commons/observability"
 	monitorv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -19,10 +20,16 @@ retrieve/find and create all related resources
 on Kubernetes.
 */
 
+// ObservabilityDeploymentResource manages the exporter Deployment desired state.
 type ObservabilityDeploymentResource struct{}
+
+// ObservabilityServiceResource manages the exporter Service desired state.
 type ObservabilityServiceResource struct{}
+
+// ObservabilityServiceMonitorResource manages the exporter ServiceMonitor desired state.
 type ObservabilityServiceMonitorResource struct{}
 
+// ObserverResource describes a reconcilable child resource in DatabaseObserver flows.
 type ObserverResource interface {
 	generate(*api.DatabaseObserver, *runtime.Scheme) (*unstructured.Unstructured, error)
 	identify() (string, string, schema.GroupVersionKind)
@@ -86,10 +93,11 @@ func (resource *ObservabilityDeploymentResource) generate(a *api.DatabaseObserve
 					Labels: rPodLabels,
 				},
 				Spec: corev1.PodSpec{
-					Containers:      rContainers,
-					RestartPolicy:   corev1.RestartPolicyAlways,
-					Volumes:         rVolumes,
-					SecurityContext: rPodSecurityContext,
+					Containers:                   rContainers,
+					RestartPolicy:                corev1.RestartPolicyAlways,
+					Volumes:                      rVolumes,
+					SecurityContext:              rPodSecurityContext,
+					AutomountServiceAccountToken: k8sutil.BoolOrDefault(a.Spec.AutomountServiceAccountToken, false),
 				},
 			},
 		},

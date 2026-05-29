@@ -6,7 +6,7 @@ Before testing this example, please verify the prerequisites : [OrdsSrvs prerequ
 
 ### Database Access
 
-This example assumes you have a running, accessible Oracle Database.  
+This example assumes you have a running, accessible Oracle Database.
 
 ```bash
 export CONN_STRING=<database host ip or scan>:<port>/<service_name>
@@ -19,16 +19,22 @@ For production, store credentials in external vaults or use Oracle Wallets to st
 **⚠️WARNING⚠️** When using Kubernetes Secrets ensure secrets are protected at the Kubernetes level by following the [Good practices for Kubernetes Secrets](https://kubernetes.io/docs/concepts/security/secrets-good-practices/) in the official Kubernetes documentation.
 
 ```bash
-echo -n "Enter password: " && read -s DBPWD
-kubectl create secret generic db-auth \
- --from-literal=password="${DBPWD}" \
+read -rsp "Enter ORDS_PUBLIC_USER credential: " DBPWD
+echo
+
+printf '%s' "${DBPWD}" | kubectl create secret generic db-auth \
+ --from-file=password=/dev/stdin \
  -n ordsnamespace
+
 unset DBPWD
 
-echo -n "Enter Admin password: " && read -s DBADMINPWD 
-kubectl create secret generic db-admin-auth \
- --from-literal=password="${DBADMINPWD}" \
- -n ordsnamespace 
+read -rsp "Enter Admin password: " DBADMINPWD
+echo
+
+printf '%s' "${DBADMINPWD}" | kubectl create secret generic db-admin-auth \
+ --from-file=password=/dev/stdin \
+ -n ordsnamespace
+
 unset DBADMINPWD
 ```
 
@@ -45,7 +51,7 @@ unset DBADMINPWD
     * `db.adminUser` - User with privileges to install, upgrade or uninstall ORDS in the database (SYS).
     * `db.adminUser.secret` - Secret containing the password for `db.adminUser`
 
-    ords-db.yaml  
+    ords-db.yaml
     ```yaml
     apiVersion: database.oracle.com/v4
     kind: OrdsSrvs
@@ -53,7 +59,7 @@ unset DBADMINPWD
       name: ords-db
       namespace: ordsnamespace
     spec:
-      image: container-registry.oracle.com/database/ords:25.1.0
+      image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
       globalSettings:
         database.api.enabled: true
@@ -76,11 +82,9 @@ unset DBADMINPWD
     kubectl apply -f ords-db.yaml
     ```
 
-    <sup>latest container-registry.oracle.com/database/ords version, **25.1.0**, valid as of **26-May-2025**</sup>
-    
 1. Watch the OrdsSrvs resource until the status is **Healthy**:
     ```bash
-    kubectl get ordssrvs ords-db -w
+    kubectl get ordssrvs ords-db -n ordsnamespace -w
     ```
 
     **NOTE**: If this is the first time pulling the ORDS image, it may take up to 5 minutes.
@@ -90,7 +94,7 @@ unset DBADMINPWD
     ```bash
     POD_NAME=$(kubectl get pod -l "app.kubernetes.io/instance=ords-db" -o custom-columns=NAME:.metadata.name -n ordsnamespace --no-headers)
 
-    kubectl logs ${POD_NAME} -c ords-db-init -n ordsnamespace -f
+    kubectl logs ${POD_NAME} -c ordssrvs-init -n ordsnamespace -f
     ```
 
 ### Test

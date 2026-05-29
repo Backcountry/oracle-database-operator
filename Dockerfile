@@ -114,6 +114,7 @@ USER 1002:1002
 COPY ordssrvs/ords_init.sh /ordssrvs/
 COPY ordssrvs/ords_start.sh /ordssrvs/
 COPY ordssrvs/RSADecryptOAEP.java /ordssrvs/
+COPY ordssrvs/access_log_forwarder.sh /ordssrvs/
 COPY  LICENSE.txt /licenses/LICENSE.txt
 COPY  THIRD_PARTY_LICENSES_DOCKER.txt /licenses/THIRD_PARTY_LICENSES_DOCKER.txt
 COPY  THIRD_PARTY_LICENSES.txt /licenses/THIRD_PARTY_LICENSES.txt

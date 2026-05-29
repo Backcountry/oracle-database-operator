@@ -1,6 +1,6 @@
 # OrdsSrvs Controller: Multipool, Multidatabase using a TNS Names file
 
-This example walks through using the **OrdsSrvs Operator** with multiple databases using a TNS Names file.  
+This example walks through using the **OrdsSrvs controller** with multiple databases using a TNS Names file.
 Keep in mind that all pools are running in the same Pod, therefore, changing the configuration of one pool will require
 a recycle of all pools.
 
@@ -10,7 +10,7 @@ Before testing this example, please verify the prerequisites : [OrdsSrvs prerequ
 ### TNS_ADMIN Secret
 
 Create a Secret with the contents of the TNS_ADMIN directory.  This can be a single `tnsnames.ora` file or additional files such as `sqlnet.ora` or `ldap.ora`.
-The example shows using a `$TNS_ADMIN` enviroment variable which points to a directory with valid TNS_ADMIN files.
+The example shows using a `$TNS_ADMIN` environment variable which points to a directory with valid TNS_ADMIN files.
 
 To create a secret with all files in the TNS_ADMIN directory:
 ```bash
@@ -37,18 +37,18 @@ PDB4=(DESCRIPTION=(ADDRESS_LIST=(LOAD_BALANCE=on)(ADDRESS=(PROTOCOL=TCP)(HOST=10
 
 ### PRIVATE KEY SECRET
 
-Secrets are encrypted using openssl rsa algorithm. Create public and private key. 
+Secrets are encrypted using openssl rsa algorithm. Create public and private key.
 Use private key to create a secret.
 
 ```bash
 openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
 openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace 
+kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
 ```
 
 ### ORDS_PUBLIC_USER Secret
 
-Create a Secret for each of the databases `ORDS_PUBLIC_USER` user.  
+Create a Secret for each of the databases `ORDS_PUBLIC_USER` user.
 If multiple databases use the same password, the same secret can be re-used.
 
 The following secret will be used for PDB1:
@@ -56,7 +56,7 @@ The following secret will be used for PDB1:
 ```bash
 echo -n "Enter password for PDB1: " && read -s PDB1_PWD
 echo -n "$PDB1_PWD" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_ordspwdfile
-kubectl create secret generic pdb1-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace 
+kubectl create secret generic pdb1-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace
 rm e_ordspwdfile
 unset PDB1_PWD
 ```
@@ -64,9 +64,9 @@ unset PDB1_PWD
 The following secret will be used for PDB2:
 
 ```bash
-echo -n "Enter password for PDB1: " && read -s PDB2_PWD
+echo -n "Enter password for PDB2: " && read -s PDB2_PWD
 echo -n "$PDB2_PWD" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_ordspwdfile
-kubectl create secret generic pdb2-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace 
+kubectl create secret generic pdb2-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace
 rm e_ordspwdfile
 unset PDB2_PWD
 ```
@@ -74,9 +74,9 @@ unset PDB2_PWD
 The following secret will be used for PDB3 and PDB4:
 
 ```bash
-echo -n "Enter password for PDB1: " && read -s MULTI_PWD
+echo -n "Enter password for PDB3 and PDB4: " && read -s MULTI_PWD
 echo -n "$MULTI_PWD" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_ordspwdfile
-kubectl create secret generic multi-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace 
+kubectl create secret generic multi-ords-auth-enc --from-file=password=e_ordspwdfile -n  ordsnamespace
 rm e_ordspwdfile
 unset MULTI_PWD
 ```
@@ -106,7 +106,7 @@ unset SYS_PWD
       name: ords-multi-pool
       namespace: ordsnamespace
     spec:
-      image: container-registry.oracle.com/database/ords:25.1.0
+      image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
       encPrivKey:
         secretName: prvkey
@@ -162,9 +162,6 @@ unset SYS_PWD
           db.secret:
             secretName: multi-ords-auth-enc
     ```
-    <sup>latest container-registry.oracle.com/database/ords version, **25.1.0**, valid as of **26-May-2025**</sup>
-
-
 1. Apply the yaml file:
     ```bash
     kubectl apply -f ords-multi-pool.yaml
@@ -176,7 +173,7 @@ unset SYS_PWD
     ```
 
     **NOTE**: If this is the first time pulling the ORDS image, it may take up to 5 minutes.  As APEX
-    is being installed for the first time by the Operator into PDB1, it will remain in the **Preparing** 
+    is being installed for the first time by the Operator into PDB1, it will remain in the **Preparing**
     status for an additional 5-10 minutes.
 
 ### Test
@@ -196,7 +193,7 @@ kubectl port-forward service/ords-multi-pool -n ordsnamespace 8443:8443
 
 This example has multiple pools, named `pdb1`, `pdb2`, `pdb3`, and `pdb4`.
 
-* They all share the same `tnsAdminSecret` to connect using thier individual `db.tnsAliasName`
+* They all share the same `tnsAdminSecret` to connect using their individual `db.tnsAliasName`
 * They will all automatically restart when the configuration changes: `forceRestart: true`
 * Only the `pdb1` pool will automatically install/update ORDS on startup, if required: `autoUpgradeORDS: true`
 * The `passwordKey` has been omitted from both `db.secret` and `db.adminUser.secret` as the password was stored in the default key (`password`)

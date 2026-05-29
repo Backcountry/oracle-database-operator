@@ -76,7 +76,13 @@ ORDS instance.<br>
 <tr>
 <td><b><a href="#ordssrvsspecaccesslogpersistence">accessLogPersistence</a></b></td>
 <td>object</td>
-<td>Specifies the storage attributes for the access log PersistentVolumeClaim. These settings are applied when the PVC is created; later changes do not resize, replace, or rebind the existing PVC.</td>
+<td>Specifies the storage attributes for the HTTP access log PersistentVolumeClaim. These settings are applied when the PVC is created; later changes do not resize, replace, or rebind the existing PVC.</td>
+<td>false</td>
+</tr>
+<tr>
+<td><b><a href="#ordssrvsspecaccesslogforwarder">accessLogForwarder</a></b></td>
+<td>object</td>
+<td>Specifies the sidecar that forwards HTTP access logs to container stdout.</td>
 <td>false</td>
 </tr>
 <tr>
@@ -106,7 +112,8 @@ configurations change<br>
 <tr>
 <td><b>imagePullSecrets</b></td>
 <td>string</td>
-<td> Specifies the Secret Name for pulling the ORDS container image
+<td>Deprecated: this field is not used by the OrdsSrvs controller and will be removed in a future API version.<br>
+Specifies the Secret Name for pulling the ORDS container image
 </td>
 <td>false</td>
 </tr>
@@ -177,7 +184,7 @@ Deployment or StatefulSet<br>
 
 
 
-Specifies storage attributes for the access log PersistentVolumeClaim. These settings are applied when the PVC is created. Updating these fields after PVC creation does not resize, replace, or rebind the existing PVC.
+Specifies storage attributes for the HTTP access log PersistentVolumeClaim. These settings are applied when the PVC is created. Updating these fields after PVC creation does not resize, replace, or rebind the existing PVC.
 
 <table>
     <thead>
@@ -193,7 +200,7 @@ Specifies storage attributes for the access log PersistentVolumeClaim. These set
         <td><b>size</b></td>
         <td>string</td>
         <td>
-          Specifies the requested storage size for the access log PVC.<br/>
+          Specifies the requested storage size for the HTTP access log PVC.<br/>
           <br/>
             <i>Default</i>: 2Gi<br/>
         </td>
@@ -202,7 +209,7 @@ Specifies storage attributes for the access log PersistentVolumeClaim. These set
         <td><b>accessMode</b></td>
         <td>enum</td>
         <td>
-          Specifies the access mode for the access log PVC.<br/>
+          Specifies the access mode for the HTTP access log PVC.<br/>
           <br/>
             <i>Enum</i>: ReadWriteOnce, ReadWriteMany<br/>
             <i>Default</i>: ReadWriteOnce<br/>
@@ -219,7 +226,44 @@ Specifies storage attributes for the access log PersistentVolumeClaim. These set
         <td><b>volumeName</b></td>
         <td>string</td>
         <td>
-          Specifies the name of a pre-existing PersistentVolume to bind to the access log PVC.<br/>
+          Specifies the name of a pre-existing PersistentVolume to bind to the HTTP access log PVC.<br/>
+        </td>
+        <td>false</td>
+      </tr>
+    </tbody>
+</table>
+
+### OrdsSrvs.spec.accessLogForwarder
+<sup><sup>[↩ Parent](#ordssrvsspec)</sup></sup>
+
+
+
+Specifies the sidecar that forwards HTTP access logs to container stdout. The sidecar uses the same ORDS image and image pull policy as the main ORDS container.
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Description</th>
+            <th>Required</th>
+        </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>enabled</b></td>
+        <td>boolean</td>
+        <td>
+          Specifies whether HTTP access logs should be forwarded to sidecar stdout.<br/>
+          <br/>
+            <i>Default</i>: false<br/>
+        </td>
+        <td>false</td>
+      </tr><tr>
+        <td><b>resources</b></td>
+        <td>corev1.ResourceRequirements</td>
+        <td>
+          Specifies Kubernetes compute resource requests and limits, such as CPU and memory, for the HTTP access log forwarder sidecar.<br/>
         </td>
         <td>false</td>
       </tr>
@@ -383,7 +427,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td><b>enable.mongo.access.log</b></td>
         <td>boolean</td>
         <td>
-          Specifies if HTTP request access logs should be enabled If enabled, logs will be written to /opt/oracle/sa/log/global<br/>
+          Specifies if HTTP access logs should be enabled. If enabled, logs will be written to /opt/oracle/sa/log/global<br/>
           <br/>
             <i>Default</i>: false<br/>
         </td>
@@ -392,7 +436,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td><b>enable.standalone.access.log</b></td>
         <td>boolean</td>
         <td>
-          Specifies if HTTP request access logs should be enabled If enabled, logs will be written to /opt/oracle/sa/log/global<br/>
+          Specifies if HTTP access logs should be enabled. If enabled, logs will be written to /opt/oracle/sa/log/global<br/>
           <br/>
             <i>Default</i>: false<br/>
         </td>
@@ -401,7 +445,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td><b>standalone.access.log.retainDays</b></td>
         <td>integer</td>
         <td>
-          Specifies the number of days before rotated access log files are deleted.<br/>
+          Specifies the number of days before rotated HTTP access log files are deleted.<br/>
           <br/>
             <i>Format</i>: int32<br/>
         </td>
@@ -1469,8 +1513,8 @@ OrdsSrvsStatus defines the observed state of OrdsSrvs
 
 
 
-Condition contains details for one aspect of the current state of this API Resource. --- This struct is intended for direct use as an array at the field path .status.conditions.  For example, 
- type FooStatus struct{ // Represents the observations of a foo's current state. // Known .status.conditions.type are: "Available", "Progressing", and "Degraded" // +patchMergeKey=type // +patchStrategy=merge // +listType=map // +listMapKey=type Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type" protobuf:"bytes,1,rep,name=conditions"` 
+Condition contains details for one aspect of the current state of this API Resource. --- This struct is intended for direct use as an array at the field path .status.conditions.  For example,
+ type FooStatus struct{ // Represents the observations of a foo's current state. // Known .status.conditions.type are: "Available", "Progressing", and "Degraded" // +patchMergeKey=type // +patchStrategy=merge // +listType=map // +listMapKey=type Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type" protobuf:"bytes,1,rep,name=conditions"`
  // other fields }
 
 <table>

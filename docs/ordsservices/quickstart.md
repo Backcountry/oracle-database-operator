@@ -66,7 +66,7 @@ metadata:
   name: ords-quickstart
   namespace: ordsnamespace
 spec:
-  image: container-registry.oracle.com/database/ords:25.1.0
+  image: container-registry.oracle.com/database/ords:<ords-version>
   globalSettings:
     database.api.enabled: true
   poolSettings:

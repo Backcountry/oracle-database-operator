@@ -19,7 +19,7 @@ metadata:
   name: ordssrvs-base
   namespace: NAMESPACE
 spec:
-  image: ORDSIMG
+  image: container-registry.oracle.com/database/ords:<ords-version>
   jdkJavaOptions: "-Xms384M -Xmx640M"
 
   globalSettings:
@@ -181,4 +181,3 @@ From the example manifest:
 * Annotations are not filtered in the same way as labels.
 * `spec.resources` uses standard Kubernetes resource syntax and applies to both init and main ORDS containers.
 * When `jdkJavaOptions` increases Java memory usage, make sure the requested and limited container memory still fits available node capacity.
-

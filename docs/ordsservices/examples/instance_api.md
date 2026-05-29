@@ -9,14 +9,14 @@ Before testing this example, please verify the prerequisites: [OrdsSrvs prerequi
 Prompt for the password at the console instead of storing it in a script or manifest. In this example the password is kept in a shell variable only long enough to create the Secret, then it is immediately cleared.
 
 ```bash
-read -rsp "Enter Instance API admin password: " IAPI_PASSWORD
+read -rsp "Enter Instance API admin password: " IAPIPWD
 echo
 
-kubectl create secret generic testcase-iapi \
-  --from-literal=password="${IAPI_PASSWORD}" \
+printf '%s' "${IAPIPWD}" | kubectl create secret generic testcase-iapi \
+  --from-file=password=/dev/stdin \
   -n NAMESPACE
 
-unset IAPI_PASSWORD
+unset IAPIPWD
 ```
 
 ## Example Manifest
@@ -28,14 +28,14 @@ metadata:
   name: ordssrvs-base
   namespace: NAMESPACE
 spec:
-  image: ORDSIMG
+  image: container-registry.oracle.com/database/ords:<ords-version>
 
   globalSettings:
     instance.api.enabled: true
     instanceAPIAdminUser: iapi_user
     instanceAPIAdminSecret:
       secretName: testcase-iapi
-  
+
   poolSettings:
     - poolName: default
       db.connectionType: customurl

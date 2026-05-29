@@ -76,6 +76,7 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 	switch configMapName {
 	case rState.ordssrvsScriptsConfigMapName:
 		defData = make(map[string]string)
+		defData["access_log_forwarder.sh"] = readScript(ctx, "/ordssrvs/access_log_forwarder.sh")
 		defData["ords_init.sh"] = readScript(ctx, "/ordssrvs/ords_init.sh")
 		defData["ords_start.sh"] = readScript(ctx, "/ordssrvs/ords_start.sh")
 		defData["RSADecryptOAEP.java"] = readScript(ctx, "/ordssrvs/RSADecryptOAEP.java")
@@ -112,6 +113,7 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 				`<!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">` + "\n" +
 				`<properties>` + "\n" +
 				conditionalEntry("cache.metadata.graphql.expireAfterAccess", ordssrvs.Spec.GlobalSettings.CacheMetadataGraphQLExpireAfterAccess) +
+				conditionalEntry("cache.metadata.graphql.expireAfterWrite", ordssrvs.Spec.GlobalSettings.CacheMetadataGraphQLExpireAfterWrite) +
 				conditionalEntry("cache.metadata.jwks.enabled", ordssrvs.Spec.GlobalSettings.CacheMetadataJWKSEnabled) +
 				conditionalEntry("cache.metadata.jwks.initialCapacity", ordssrvs.Spec.GlobalSettings.CacheMetadataJWKSInitialCapacity) +
 				conditionalEntry("cache.metadata.jwks.maximumSize", ordssrvs.Spec.GlobalSettings.CacheMetadataJWKSMaximumSize) +
@@ -244,6 +246,7 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 				conditionalEntry("procedure.preProcess", ordssrvs.Spec.PoolSettings[poolIndex].ProcedurePreProcess) +
 				conditionalEntry("procedure.rest.preHook", ordssrvs.Spec.PoolSettings[poolIndex].ProcedureRestPreHook) +
 				conditionalEntry("security.requestAuthenticationFunction", ordssrvs.Spec.PoolSettings[poolIndex].SecurityRequestAuthenticationFunction) +
+				conditionalEntry("security.validationFunctionType", ordssrvs.Spec.PoolSettings[poolIndex].SecurityValidationFunctionType) +
 				conditionalEntry("security.requestValidationFunction", ordssrvs.Spec.PoolSettings[poolIndex].SecurityRequestValidationFunction) +
 				conditionalEntry("soda.defaultLimit", ordssrvs.Spec.PoolSettings[poolIndex].SODADefaultLimit) +
 				conditionalEntry("soda.maxLimit", ordssrvs.Spec.PoolSettings[poolIndex].SODAMaxLimit) +

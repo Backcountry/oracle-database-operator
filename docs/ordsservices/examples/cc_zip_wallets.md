@@ -26,7 +26,7 @@ metadata:
   name: ordssrvs-cc
   namespace: NAMESPACE
 spec:
-  image: ORDSIMG
+  image: container-registry.oracle.com/database/ords:<ords-version>
   globalSettings:
     zipWalletsSecretName: zipwallets
     central.config.url: http://central-config-svc/central/v1/config
@@ -44,7 +44,7 @@ Reference the specific wallet file from the fixed mount directory. Credentials r
       "name": "pool",
       "settings": {
         "db.wallet.zip.path": "/opt/oracle/sa/zipwallets/wallet_b.zip",
-        "db.wallet.zip.service": "TCPS_SERVICE_ALIAS",
+        "db.wallet.zip.service": "TCPS_SERVICE_ALIAS"
       }
     }
   }
@@ -52,4 +52,3 @@ Reference the specific wallet file from the fixed mount directory. Credentials r
 
 ```
 >Note: This example is for demo/testing only. Do not use plaintext passwords or HTTP in production.
-

@@ -9,36 +9,36 @@ Before testing this example, please verify the prerequisites : [OrdsSrvs prerequ
 This example assumes you have a running, accessible Oracle Database.  For demonstration purposes,
 the [Containerized Single Instance Database using the OraOperator](sidb_container.md) will be used.
 
-### Rest Enable a Schema
+### REST-enable a Schema
 
 In the database, create an ORDS-enabled user.  As this example uses the [Containerized Single Instance Database using the OraOperator](sidb_container.md), the following was performed:
 
 
-1. Connect to the database: 
+1. Connect to the database:
 
     ```bash
-    DB_PWD=$(kubectl get secrets sidb-db-auth --template='{{.data.password | base64decode}}')
-    POD_NAME=$(kubectl get pod -l "app=oraoper-sidb" -o custom-columns=NAME:.metadata.name --no-headers)
-    kubectl exec -it ${POD_NAME} -- sqlplus SYSTEM/${DB_PWD}@FREEPDB1
+    DBPWD=$(kubectl get secrets sidb-db-auth -n ordsnamespace --template='{{.data.oracle_pwd | base64decode}}')
+    POD_NAME=$(kubectl get pod -l "app=oraoper-sidb" -n ordsnamespace -o custom-columns=NAME:.metadata.name --no-headers)
+    kubectl exec -it ${POD_NAME} -n ordsnamespace -- sqlplus SYSTEM/${DBPWD}@FREEPDB1
     ```
-    
+
 1. Create the User:
     ```sql
     create user MONGO identified by "<password>";
-    grant soda_app, create session, create table, create view, create sequence, create procedure, create job, 
+    grant soda_app, create session, create table, create view, create sequence, create procedure, create job,
     unlimited tablespace to MONGO;
     -- Connect as new user
     conn MONGO/<password>@FREEPDB1;
     exec ords.enable_schema;
     ```
 
-### Create encrypted secrets 
+### Create encrypted secrets
 
 ```bash
 
 openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
 openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=privateKey=ca.key  -n ordsnamespace
+kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
 
 echo -n "Enter password: " && read -s DBPWD
 echo -n "${DBPWD}" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_db-auth
@@ -52,6 +52,7 @@ rm e_db-auth
 
     ```bash
     CONN_STRING=$(kubectl get singleinstancedatabase oraoper-sidb \
+      -n ordsnamespace \
       -o jsonpath='{.status.pdbConnectString}')
 
     echo $CONN_STRING
@@ -74,7 +75,7 @@ rm e_db-auth
       name: ords-sidb
       namespace: ordsnamespace
     spec:
-      image: container-registry.oracle.com/database/ords:25.1.0
+      image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
       encPrivKey:
         secretName: prvkey
@@ -100,16 +101,13 @@ rm e_db-auth
           db.adminUser.secret:
             secretName:  sidb-db-auth-enc" | kubectl apply -f -
     ```
-    <sup>latest container-registry.oracle.com/database/ords version, **25.1.0**, valid as of **26-May-2025**</sup>
-
-    
 1. Watch the OrdsSrvs resource until the status is **Healthy**:
     ```bash
-    kubectl get ordssrvs ords-sidb -w
+    kubectl get ordssrvs ords-sidb -n ordsnamespace -w
     ```
 
     **NOTE**: If this is the first time pulling the ORDS image, it may take up to 5 minutes.  If APEX
-    is being installed for the first time by the Operator, it may remain in the **Preparing** 
+    is being installed for the first time by the Operator, it may remain in the **Preparing**
     status for an additional 5 minutes.
 
     You can watch the APEX/ORDS Installation progress by running:
@@ -117,7 +115,7 @@ rm e_db-auth
     ```bash
     POD_NAME=$(kubectl get pod -l "app.kubernetes.io/instance=ords-sidb" -o custom-columns=NAME:.metadata.name -n ordsnamespace --no-headers)
 
-    kubectl logs ${POD_NAME} -c ords-sidb-init -n ordsnamespace -f
+    kubectl logs ${POD_NAME} -c ordssrvs-init -n ordsnamespace -f
     ```
 
 ### Test
@@ -129,7 +127,7 @@ rm e_db-auth
 
 1. Connect to ORDS using the MongoDB shell:
     ```bash
-    mongosh  --tlsAllowInvalidCertificates 'mongodb://MONGO:<password>!@localhost:27017/MONGO?authMechanism=PLAIN&authSource=$external&tls=true&retryWrites=false&loadBalanced=true' 
+    mongosh  --tlsAllowInvalidCertificates 'mongodb://MONGO:<password>!@localhost:27017/MONGO?authMechanism=PLAIN&authSource=$external&tls=true&retryWrites=false&loadBalanced=true'
     ```
 
 1. Insert some data:

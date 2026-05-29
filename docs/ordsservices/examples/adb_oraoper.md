@@ -8,8 +8,8 @@ Before testing this example, please verify the prerequisites : [OrdsSrvs prerequ
 
 ### Setup Oracle Cloud Authorisation
 
-In order for the OraOperator to access the ADB, some additional pre-requisites are required, as detailed [here](https://github.com/oracle/oracle-database-operator/blob/main/docs/adb/ADB_PREREQUISITES.md).  
-Either establish Instance Principles or create the required ConfigMap/Secret.  This example uses the later, using the helper script [set_ocicredentials.sh](https://github.com/oracle/oracle-database-operator/blob/main/set_ocicredentials.sh) :
+In order for the OraOperator to access the ADB, some additional prerequisites are required, as detailed [here](https://github.com/oracle/oracle-database-operator/blob/main/docs/adb/ADB_PREREQUISITES.md).
+Either establish Instance Principles or create the required ConfigMap/Secret.  This example uses the latter, using the helper script [set_ocicredentials.sh](https://github.com/oracle/oracle-database-operator/blob/main/set_ocicredentials.sh) :
 
 ```bash
 ./set_ocicredentials.sh run -n ordsnamespace
@@ -20,11 +20,14 @@ Either establish Instance Principles or create the required ConfigMap/Secret.  T
 Create a Secret for the ADB Admin password:
 
 ```bash
-echo -n "Enter password for encryption: " && read -s DBPWD
-kubectl create secret generic adb-oraoper-db-auth \
-  -n ordsnamespace \
-  --from-literal=password="${DBPWD}"
-unset DBPWD  
+read -rsp "Enter ADB Admin password: " DBPWD
+echo
+
+printf '%s' "${DBPWD}" | kubectl create secret generic adb-oraoper-db-auth \
+  --from-file=password=/dev/stdin \
+  -n ordsnamespace
+
+unset DBPWD
 ```
 
 **NOTE**: When binding to the ADB in a later step, the OraOperator will change the ADB password to what is specified in the Secret.
@@ -71,13 +74,13 @@ unset DBPWD
     kubectl get -n ordsnamespace adb/adb-oraoper -w
     ```
 
-### Create encrypted password 
+### Create encrypted password
 
 ```bash
 echo -n "Enter password for encryption: " && read -s DBPWD
 openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
 openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=secret=ca.key  -n ordsnamespace
+kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
 echo -n "${DBPWD}" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_db-auth
 kubectl create secret generic adb-oraoper-db-auth-enc  --from-file=password=e_db-auth -n  ordsnamespace
 rm e_db-auth ca.key public.pem
@@ -104,7 +107,7 @@ unset DBPWD
       name: ords-adb-oraoper
       namespace: ordsnamespace
     spec:
-      image: container-registry.oracle.com/database/ords:25.1.0
+      image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
       encPrivKey:
         secretName: prvkey
@@ -126,15 +129,13 @@ unset DBPWD
           db.adminUser.secret:
             secretName:  adb-oraoper-db-auth-enc
     ```
-    <sup>latest container-registry.oracle.com/database/ords version, **25.1.0**, valid as of **26-May-2025**</sup>
-
 1. Watch the ordssrvs resource until the status is **Healthy**:
     ```bash
     kubectl get ordssrvs ords-adb-oraoper -n ordsnamespace -w
     ```
 
     **NOTE**: If this is the first time pulling the ORDS image, it may take up to 5 minutes.  If APEX
-    is being installed for the first time by the Operator, it may remain in the **Preparing** 
+    is being installed for the first time by the Operator, it may remain in the **Preparing**
     status for an additional 5 minutes.
 
 

@@ -11,12 +11,18 @@ Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/orac
 1. Create a Secret for the Database password:
 
     ```bash
-    DB_PWD=<specify password here>
-    kubectl create secret generic sidb-db-auth --from-literal=oracle_pwd=${DB_PWD} --namespace ordsnamespace
+    read -rsp "Enter database password: " DBPWD
+    echo
+
+    printf '%s' "${DBPWD}" | kubectl create secret generic sidb-db-auth \
+      --from-file=oracle_pwd=/dev/stdin \
+      --namespace ordsnamespace
+
+    unset DBPWD
     ```
 1. Create a manifest for the containerized Oracle Database.
 
-    The POC uses an Oracle Free Image, but other versions may be subsituted; review the OraOperator Documentation for details on the manifests.
+    The POC uses an Oracle Free Image, but other versions may be substituted; review the OraOperator documentation for details on the manifests.
 
     ```yaml
     apiVersion: database.oracle.com/v4
@@ -29,12 +35,10 @@ Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/orac
       adminPassword:
         secretName: sidb-db-auth
       image:
-        pullFrom: container-registry.oracle.com/database/free:23.7.0.0
+        pullFrom: container-registry.oracle.com/database/free:<database-version>
         prebuiltDB: true
       replicas: 1
     ```
-    <sup>latest container-registry.oracle.com/database/free version, **23.7.0.0-lite**, valid as of **2-May-2025**</sup>
-
 
 1. Watch the `singleinstancedatabases` resource until the database status is **Healthy**:
 
@@ -43,7 +47,7 @@ Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/orac
     ```
     **NOTE**: If this is the first time pulling the free database image, it may take up to 15 minutes for the database to become available.
 
-### Create encryped secret 
+### Create encrypted secret
 
 ```bash
 openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
@@ -86,7 +90,7 @@ unset DBPWD
       name: ords-sidb
       namespace: ordsnamespace
     spec:
-      image: container-registry.oracle.com/database/ords:25.1.0
+      image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
       encPrivKey:
         secretName: prvkey
@@ -109,15 +113,13 @@ unset DBPWD
 
     kubectl apply -f ords-sidb.yaml
     ```
-    <sup>latest container-registry.oracle.com/database/ords version, **25.1.0**, valid as of **26-May-2025**</sup>
-
 1. Watch the ordssrvs resource until the status is **Healthy**:
     ```bash
     kubectl get ordssrvs ords-sidb -n ordsnamespace -w
     ```
 
     **NOTE**: If this is the first time pulling the ORDS image, it may take up to 5 minutes.  If APEX
-    is being installed for the first time by the Operator, it may remain in the **Preparing** 
+    is being installed for the first time by the Operator, it may remain in the **Preparing**
     status for an additional 5 minutes.
 
     You can watch the APEX/ORDS Installation progress by running:
@@ -125,7 +127,7 @@ unset DBPWD
     ```bash
     POD_NAME=$(kubectl get pod -l "app.kubernetes.io/instance=ords-sidb" -n ordsnamespace -o custom-columns=NAME:.metadata.name --no-headers)
 
-    kubectl logs ${POD_NAME} -c ords-sidb-init -n ordsnamespace -f
+    kubectl logs ${POD_NAME} -c ordssrvs-init -n ordsnamespace -f
     ```
 
 ### Test

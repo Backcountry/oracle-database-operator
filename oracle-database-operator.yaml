@@ -1330,6 +1330,9 @@ spec:
     - jsonPath: .status.version
       name: Version
       type: string
+    deprecated: true
+    deprecationWarning: observability.oracle.com/v1 DatabaseObserver is deprecated;
+      use observability.oracle.com/v4.
     name: v1
     schema:
       openAPIV3Schema:
@@ -3837,6 +3840,9 @@ spec:
     - jsonPath: .status.version
       name: Version
       type: string
+    deprecated: true
+    deprecationWarning: observability.oracle.com/v1alpha1 DatabaseObserver is deprecated;
+      use observability.oracle.com/v4.
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -6356,6 +6362,9 @@ spec:
             type: object
           spec:
             properties:
+              automountServiceAccountToken:
+                default: false
+                type: boolean
               azureConfig:
                 properties:
                   configMap:
@@ -12354,6 +12363,45 @@ spec:
             type: object
           spec:
             properties:
+              accessLogForwarder:
+                properties:
+                  enabled:
+                    default: false
+                    type: boolean
+                  resources:
+                    properties:
+                      claims:
+                        items:
+                          properties:
+                            name:
+                              type: string
+                            request:
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        type: object
+                    type: object
+                type: object
               accessLogPersistence:
                 properties:
                   accessMode:
@@ -18026,7 +18074,7 @@ spec:
         env:
         - name: WATCH_NAMESPACE
           value: ""
-        image: lin.ocir.io/intsanjaysingh/operator/mmalvezz_lrest_2.2:intmon_latest
+        image: controller:v2.2
         imagePullPolicy: Always
         name: manager
         ports:

@@ -80,6 +80,9 @@ const (
 	targetHTTPPortName            = "pod-http-port"
 	targetHTTPSPortName           = "pod-https-port"
 	targetMongoPortName           = "pod-mongo-port"
+	initContainerName             = "ordssrvs-init"
+	mainContainerName             = "ordssrvs-main"
+	accessLogContainerName        = "ordssrvs-access-log-forwarder"
 	controllerLabelKey            = "oracle.com/ords-operator-filter"
 	controllerLabelVal            = "oracle-database-operator"
 	specHashLabel                 = "oracle.com/ords-operator-spec-hash"
@@ -702,6 +705,11 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 		mainRes = *ordssrvs.Spec.Resources
 	}
 
+	imagePullPolicy := ordssrvs.Spec.ImagePullPolicy
+	if imagePullPolicy == "" {
+		imagePullPolicy = corev1.PullIfNotPresent
+	}
+
 	podLabels := getSystemCommonPodLabels(ordssrvs, rState)
 	podAnnotations := getSystemCommonPodAnnotations(ordssrvs, rState)
 	initEnv, err := r.envDefine(ctx, ordssrvs, rState, true)
@@ -725,8 +733,8 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 				SecurityContext: podSecurityContextDefine(),
 				InitContainers: []corev1.Container{{
 					Image:           ordssrvs.Spec.Image,
-					Name:            ordssrvs.Name + "-init",
-					ImagePullPolicy: corev1.PullIfNotPresent,
+					Name:            initContainerName,
+					ImagePullPolicy: imagePullPolicy,
 					Resources:       mainRes,
 					SecurityContext: securityContextDefine(),
 					Command:         []string{"/bin/bash", "-c", ordsSABase + "/scripts/ords_init.sh"},
@@ -735,8 +743,8 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 				}},
 				Containers: []corev1.Container{{
 					Image:           ordssrvs.Spec.Image,
-					Name:            ordssrvs.Name,
-					ImagePullPolicy: corev1.PullIfNotPresent,
+					Name:            mainContainerName,
+					ImagePullPolicy: imagePullPolicy,
 					Resources:       mainRes,
 					SecurityContext: securityContextDefine(),
 					Ports:           envPorts,
@@ -749,7 +757,88 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 			},
 		}
 
+	if ordssrvs.Spec.AccessLogForwarder.Enabled {
+		podSpecTemplate.Spec.Containers = append(
+			podSpecTemplate.Spec.Containers,
+			accessLogForwarderContainerDefine(ordssrvs, rState, imagePullPolicy),
+		)
+	}
+
 	return podSpecTemplate, nil
+}
+
+// accessLogForwarderContainerDefine defines the sidecar that forwards HTTP access logs to stdout.
+func accessLogForwarderContainerDefine(ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState, imagePullPolicy corev1.PullPolicy) corev1.Container {
+	var resources corev1.ResourceRequirements
+	if ordssrvs.Spec.AccessLogForwarder.Resources != nil {
+		resources = *ordssrvs.Spec.AccessLogForwarder.Resources
+	}
+
+	return corev1.Container{
+		Image:           ordssrvs.Spec.Image,
+		Name:            accessLogContainerName,
+		ImagePullPolicy: imagePullPolicy,
+		Resources:       resources,
+		SecurityContext: securityContextDefine(),
+		Command:         []string{"/bin/bash", "-c", ordsSABase + "/scripts/access_log_forwarder.sh"},
+		Env:             podIdentityEnvVarDefines(),
+		VolumeMounts:    accessLogForwarderVolumeMountsDefine(rState),
+	}
+}
+
+// podNameEnvVarDefine defines the PODNAME env variable from the Pod metadata.name field.
+func podNameEnvVarDefine() corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: "PODNAME",
+		ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: "metadata.name",
+			},
+		},
+	}
+}
+
+// podUIDEnvVarDefine defines the PODUID env variable from the Pod metadata.uid field.
+func podUIDEnvVarDefine() corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: "PODUID",
+		ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{
+				FieldPath: "metadata.uid",
+			},
+		},
+	}
+}
+
+// podIdentityEnvVarDefines defines the Pod identity env vars used by scripts and subPathExpr.
+func podIdentityEnvVarDefines() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		podNameEnvVarDefine(),
+		podUIDEnvVarDefine(),
+	}
+}
+
+// accessLogSubPathExprDefine defines the PVC subpath for a single Pod object.
+func accessLogSubPathExprDefine() string {
+	return "$(PODNAME)-$(PODUID)"
+}
+
+// accessLogForwarderVolumeMountsDefine mounts only the script and access-log directories in the forwarder sidecar.
+func accessLogForwarderVolumeMountsDefine(rState *OrdsSrvsReconcileState) []corev1.VolumeMount {
+	accessLogVolumeName := AccessLogLabel
+	if rState.AccessLogExternal {
+		accessLogVolumeName = AccessLogPodVolumeName
+	}
+
+	accessLogVolumeMount := volumeMountBuild(accessLogVolumeName, AccessLogMount, true)
+	if rState.AccessLogExternal {
+		accessLogVolumeMount.SubPathExpr = accessLogSubPathExprDefine()
+	}
+
+	return []corev1.VolumeMount{
+		volumeMountBuild(rState.ordssrvsScriptsConfigMapName, ordsSABase+"/scripts", true),
+		accessLogVolumeMount,
+	}
 }
 
 // VolumesDefine defines the volumes for OrdsSrvs.
@@ -805,8 +894,8 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ordssrvs *dbapi.OrdsSrvs, rState *Ord
 	}
 	accessLogVolumeMount := volumeMountBuild(accessLogVolume.Name, AccessLogMount, false)
 	if rState.AccessLogExternal {
-		// PODNAME gives each Pod its own access-log directory on shared PVCs.
-		accessLogVolumeMount.SubPathExpr = "$(PODNAME)"
+		// PODUID gives each recreated Pod object a new access-log directory on shared PVCs.
+		accessLogVolumeMount.SubPathExpr = accessLogSubPathExprDefine()
 	}
 
 	globalConfigVolume := configMapvolumeBuild(rState.ordssrvsGlobalSettingsConfigMapName, rState.ordssrvsGlobalSettingsConfigMapName)
@@ -1086,18 +1175,8 @@ func (r *OrdsSrvsReconciler) envDefine(ctx context.Context, ordssrvs *dbapi.Ords
 	// avoid Java warning about JAVA_TOOL_OPTIONS
 	envVars = addEnvVar(envVars, "JAVA_TOOL_OPTIONS", "-Doracle.ml.version_check=false")
 
-	// Access-log PVC mounts use PODNAME in SubPathExpr to isolate logs per Pod.
-	if rState.AccessLogExternal {
-		podNameEnvVar := corev1.EnvVar{
-			Name: "PODNAME",
-			ValueFrom: &corev1.EnvVarSource{
-				FieldRef: &corev1.ObjectFieldSelector{
-					FieldPath: "metadata.name",
-				},
-			},
-		}
-		envVars = append(envVars, podNameEnvVar)
-	}
+	// PODNAME and PODUID are available to scripts and volume SubPathExpr expansions.
+	envVars = append(envVars, podIdentityEnvVarDefines()...)
 
 	// JDK_JAVA_OPTIONS
 	if ordssrvs.Spec.JdkJavaOptions != "" {
@@ -1581,6 +1660,22 @@ func (r *OrdsSrvsReconciler) CreateOrUpdateConfigMap(ctx context.Context, ordssr
 
 // validateSpec checks OrdsSrvs combinations that cannot be enforced by CRD schema.
 func (r *OrdsSrvsReconciler) validateSpec(ctx context.Context, req ctrl.Request, ordssrvs *dbapi.OrdsSrvs, rState *OrdsSrvsReconcileState) (bool, error) {
+	// Access log forwarding needs HTTP access logging enabled so the sidecar has a file to tail.
+	if ordssrvs.Spec.AccessLogForwarder.Enabled && !ordssrvs.Spec.GlobalSettings.EnableStandaloneAccessLog {
+		invalidAccessLogForwarderMessage := "spec.accessLogForwarder.enabled requires spec.globalSettings.enable.standalone.access.log to be true"
+		condition := metav1.Condition{
+			Type:    typeAvailableORDS,
+			Status:  metav1.ConditionFalse,
+			Reason:  "InvalidSpec",
+			Message: invalidAccessLogForwarderMessage,
+		}
+		r.Recorder.Eventf(ordssrvs, corev1.EventTypeWarning, "InvalidSpec", invalidAccessLogForwarderMessage)
+		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
+			return true, err
+		}
+		return true, nil
+	}
+
 	// Access log persistence can be shared by multiple Pods only when the PVC supports multi-writer access.
 	if rState.AccessLogExternal &&
 		(ordssrvs.Spec.WorkloadType == "DaemonSet" || ordssrvs.Spec.Replicas > 1) &&

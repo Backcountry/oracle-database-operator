@@ -222,7 +222,6 @@ function run_sql {
 		connect ${config[connect]}
 		set serveroutput on size 10000 echo off pause off feedback off
 		set heading ${_heading} wrap off linesize 1000 pagesize 0
-		-- DEFINE OFF prevents SQLcl/SQL*Plus substitution when generated SQL contains values with '&'
 		SET TERMOUT OFF VERIFY OFF DEFINE OFF
 		${_sql}
 		exit;
@@ -256,8 +255,7 @@ function run_sql_stream {
 		connect ${config[connect]}
 		set serveroutput on size 10000 echo off pause off feedback off
 		set heading off wrap off linesize 1000 pagesize 0
-		-- DEFINE OFF prevents SQLcl/SQL*Plus substitution when generated SQL contains values with '&'
-		SET TERMOUT ON VERIFY OFF DEFINE OFF
+	    SET TERMOUT ON VERIFY OFF DEFINE OFF
 		${_sql}
 		exit;
 		EOSQL
