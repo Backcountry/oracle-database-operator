@@ -91,7 +91,7 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 			defMongoAccessLog = `  <entry key="mongo.access.log">` + ordsSABase + `/log/global</entry>` + "\n"
 		}
 		var defCertEntry string
-		if ordssrvs.Spec.GlobalSettings.CertSecret != nil {
+		if rState.httpsEnabled && ordssrvs.Spec.GlobalSettings.CertSecret != nil {
 			defCert := escapeXMLText(ordsSABase + `/config/certficate/` + ordssrvs.Spec.GlobalSettings.CertSecret.Certificate)
 			defCertEntry = `  <entry key="standalone.https.cert">` + defCert + `</entry>` + "\n"
 			defCertKey := escapeXMLText(ordsSABase + `/config/certficate/` + ordssrvs.Spec.GlobalSettings.CertSecret.CertificateKey)
@@ -106,6 +106,14 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 			if ordssrvs.Spec.GlobalSettings.FeatureGraphQLMaxNestingDepth == nil {
 				featureGraphqlMaxNestingDepth = deprecatedFeatureGraphqlMaxNestingDepth
 			}
+		}
+		var defStandaloneHTTPSPort string
+		if rState.httpsEnabled {
+			defStandaloneHTTPSPort = conditionalEntry("standalone.https.port", ordssrvs.Spec.GlobalSettings.StandaloneHTTPSPort)
+		}
+		var defStandaloneHTTPSHost string
+		if rState.httpsEnabled {
+			defStandaloneHTTPSHost = conditionalEntry("standalone.https.host", ordssrvs.Spec.GlobalSettings.StandaloneHTTPSHost)
 		}
 
 		defData = map[string]string{
@@ -127,8 +135,8 @@ func (r *OrdsSrvsReconciler) ConfigMapDefine(ctx context.Context, ordssrvs *dbap
 				conditionalEntry("security.credentials.lock.time", ordssrvs.Spec.GlobalSettings.SecurityCredentialsLockTime) +
 				conditionalEntry("standalone.context.path", ordssrvs.Spec.GlobalSettings.StandaloneContextPath) +
 				conditionalEntry("standalone.http.port", ordssrvs.Spec.GlobalSettings.StandaloneHTTPPort) +
-				conditionalEntry("standalone.https.host", ordssrvs.Spec.GlobalSettings.StandaloneHTTPSHost) +
-				conditionalEntry("standalone.https.port", ordssrvs.Spec.GlobalSettings.StandaloneHTTPSPort) +
+				defStandaloneHTTPSHost +
+				defStandaloneHTTPSPort +
 				conditionalEntry("standalone.stop.timeout", ordssrvs.Spec.GlobalSettings.StandaloneStopTimeout) +
 				conditionalEntry("standalone.access.log.retainDays", ordssrvs.Spec.GlobalSettings.StandaloneAccessLogRetainDays) +
 				conditionalEntry("cache.metadata.timeout", ordssrvs.Spec.GlobalSettings.CacheMetadataTimeout) +

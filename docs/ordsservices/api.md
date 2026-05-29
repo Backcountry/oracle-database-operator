@@ -649,6 +649,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td>integer</td>
         <td>
           Specifies the HTTPS listen port.<br/>
+          Set to `0` for HTTP-only OrdsSrvs deployments, for example when TLS is terminated by an ingress controller or OpenShift edge route.<br/>
             <i>Format</i>: int32<br/>
             <i>Default</i>: 8443<br/>
         </td>

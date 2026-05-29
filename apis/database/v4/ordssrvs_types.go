@@ -215,6 +215,7 @@ type GlobalSettings struct {
 	StandaloneHTTPSHost string `json:"standalone.https.host,omitempty"`
 
 	// Specifies the HTTPS listen port.
+	// Set to 0 for HTTP-only OrdsSrvs deployments, for example when TLS is terminated by an ingress controller or OpenShift edge route.
 	//+kubebuilder:default:=8443
 	StandaloneHTTPSPort *int32 `json:"standalone.https.port,omitempty"`
 

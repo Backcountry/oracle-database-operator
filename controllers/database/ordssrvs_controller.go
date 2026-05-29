@@ -121,6 +121,7 @@ type OrdsSrvsReconcileState struct {
 	AccessLogPVCName                    string
 	passwordEncryption                  bool
 	specChanged                         bool
+	httpsEnabled                        bool
 
 	// Loggers
 	logger    logr.Logger
@@ -214,6 +215,14 @@ func (r *OrdsSrvsReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		if err := r.UpdateStatus(ctx, req, rState, condition); err != nil {
 			return ctrl.Result{}, err
 		}
+	}
+
+	// Treat standalone.https.port: 0 as HTTP-only mode for generated Kubernetes resources.
+	rState.httpsEnabled = true
+	if ordssrvs.Spec.GlobalSettings.StandaloneHTTPSPort != nil &&
+		*ordssrvs.Spec.GlobalSettings.StandaloneHTTPSPort == 0 {
+		rState.specDebug.Info("Disabling HTTPS because standalone.https.port is 0")
+		rState.httpsEnabled = false
 	}
 
 	// empty encryption key
@@ -683,10 +692,13 @@ func (r *OrdsSrvsReconciler) podTemplateSpecDefine(
 			ContainerPort: httpPort,
 			Name:          targetHTTPPortName,
 		},
-		{
+	}
+
+	if rState.httpsEnabled {
+		envPorts = append(envPorts, corev1.ContainerPort{
 			ContainerPort: httpsPort,
 			Name:          targetHTTPSPortName,
-		},
+		})
 	}
 
 	if ordssrvs.Spec.GlobalSettings.MongoEnabled {
@@ -866,7 +878,7 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ordssrvs *dbapi.OrdsSrvs, rState *Ord
 
 	if rState.APEXInstallationExternal {
 		pvcName := rState.APEXInstallationPVCName
-		apexInstallationVolume := r.pvcVolumeDefine(rState, APEXInstallationPodVolumeName, pvcName)
+		apexInstallationVolume := pvcVolumeDefine(APEXInstallationPodVolumeName, pvcName)
 		apexInstallationVolumeMount := volumeMountBuild(APEXInstallationPodVolumeName, APEXInstallationMount, false)
 		volumes = append(volumes, apexInstallationVolume)
 		volumeMounts = append(volumeMounts, apexInstallationVolumeMount)
@@ -888,7 +900,7 @@ func (r *OrdsSrvsReconciler) VolumesDefine(ordssrvs *dbapi.OrdsSrvs, rState *Ord
 	// AccessLog
 	var accessLogVolume corev1.Volume
 	if rState.AccessLogExternal {
-		accessLogVolume = r.pvcVolumeDefine(rState, AccessLogPodVolumeName, rState.AccessLogPVCName)
+		accessLogVolume = pvcVolumeDefine(AccessLogPodVolumeName, rState.AccessLogPVCName)
 	} else {
 		accessLogVolume = emptyDirVolumeBuild(AccessLogLabel)
 	}
@@ -1038,12 +1050,15 @@ func (r *OrdsSrvsReconciler) ServiceDefine(ordssrvs *dbapi.OrdsSrvs, rState *Ord
 			Port:       HTTPport,
 			TargetPort: intstr.FromString(targetHTTPPortName),
 		},
-		{
+	}
+
+	if rState.httpsEnabled {
+		servicePorts = append(servicePorts, corev1.ServicePort{
 			Name:       serviceHTTPSPortName,
 			Protocol:   corev1.ProtocolTCP,
 			Port:       HTTPSport,
 			TargetPort: intstr.FromString(targetHTTPSPortName),
-		},
+		})
 	}
 
 	if ordssrvs.Spec.GlobalSettings.MongoEnabled {
@@ -1290,22 +1305,16 @@ func (r *OrdsSrvsReconciler) envDefine(ctx context.Context, ordssrvs *dbapi.Ords
 }
 
 // pvcVolumeDefine defines a Pod volume backed by a PVC.
-func (r *OrdsSrvsReconciler) pvcVolumeDefine(rState *OrdsSrvsReconcileState, volumeName string, pvcName string) corev1.Volume {
-
-	var vs corev1.VolumeSource
-	vs = corev1.VolumeSource{
-		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: pvcName,
-			ReadOnly:  false,
+func pvcVolumeDefine(volumeName string, pvcName string) corev1.Volume {
+	return corev1.Volume{
+		Name: volumeName,
+		VolumeSource: corev1.VolumeSource{
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+				ClaimName: pvcName,
+				ReadOnly:  false,
+			},
 		},
 	}
-
-	volume := corev1.Volume{
-		Name:         volumeName,
-		VolumeSource: vs,
-	}
-
-	return volume
 }
 
 // persistenceVolumeClaimDefine defines a PVC from storage attributes.
