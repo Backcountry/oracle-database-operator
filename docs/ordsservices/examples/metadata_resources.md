@@ -31,7 +31,8 @@ spec:
       db.customURL: jdbc:oracle:thin:@//CONNECTSTRING
       db.username: ORDS_PUBLIC_USER
       db.secret:
-        secretName: db-secret
+        secretName: ordssrvs-auth
+        passwordKey: dbAuth
 
   resources:
     requests:

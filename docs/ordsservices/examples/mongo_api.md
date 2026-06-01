@@ -17,7 +17,7 @@ In the database, create an ORDS-enabled user.  As this example uses the [Contain
 1. Connect to the database:
 
     ```bash
-    DBPWD=$(kubectl get secrets sidb-db-auth -n ordsnamespace --template='{{.data.oracle_pwd | base64decode}}')
+    DBPWD=$(kubectl get secrets ordssrvs-auth -n ordsnamespace --template='{{.data.adminAuth | base64decode}}')
     POD_NAME=$(kubectl get pod -l "app=oraoper-sidb" -n ordsnamespace -o custom-columns=NAME:.metadata.name --no-headers)
     kubectl exec -it ${POD_NAME} -n ordsnamespace -- sqlplus SYSTEM/${DBPWD}@FREEPDB1
     ```
@@ -32,23 +32,9 @@ In the database, create an ORDS-enabled user.  As this example uses the [Contain
     exec ords.enable_schema;
     ```
 
-### Create encrypted secrets
-
-```bash
-
-openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
-openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
-
-echo -n "Enter password: " && read -s DBPWD
-echo -n "${DBPWD}" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_db-auth
-kubectl create secret generic sidb-db-auth-enc --from-file=password=e_db-auth -n  ordsnamespace
-rm e_db-auth
-```
-
 ### Create ordssrvs Resource
 
-1. Retrieve the Connection String from the containerized SIDB.
+1. Reuse the `ordssrvs-auth` Secret from the [Containerized Single Instance Database using the OraOperator](sidb_container.md) example and retrieve the Connection String from the containerized SIDB.
 
     ```bash
     CONN_STRING=$(kubectl get singleinstancedatabase oraoper-sidb \
@@ -77,8 +63,6 @@ rm e_db-auth
     spec:
       image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
-      encPrivKey:
-        secretName: prvkey
       globalSettings:
         database.api.enabled: true
         mongo.enabled: true
@@ -96,10 +80,12 @@ rm e_db-auth
           db.customURL: jdbc:oracle:thin:@//${CONN_STRING}
           db.username: ORDS_PUBLIC_USER
           db.secret:
-            secretName:  sidb-db-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
           db.adminUser: SYS
           db.adminUser.secret:
-            secretName:  sidb-db-auth-enc" | kubectl apply -f -
+            secretName:  ordssrvs-auth
+            passwordKey: adminAuth" | kubectl apply -f -
     ```
 1. Watch the OrdsSrvs resource until the status is **Healthy**:
     ```bash
@@ -145,7 +131,7 @@ This example has a single database pool, named `default`.  It is set to:
 * Automatically restart when the configuration changes: `forceRestart: true`
 * Automatically install/update ORDS on startup, if required: `autoUpgradeORDS: true`
 * Use a basic connection string to connect to the database: `db.customURL: jdbc:oracle:thin:@//${CONN_STRING}`
-* The `passwordKey` has been omitted from both `db.secret` and `db.adminUser.secret` as the password was stored in the default key (`password`)
+* The `passwordKey` fields identify the credential keys used by `db.secret` and `db.adminUser.secret`
 * The MongoAPI service has been enabled: `mongo.enabled: true`
 * The MongoAPI service will default to port: `27017` as the property: `mongo.port` has been left undefined
 * A number of JDBC parameters were set at the pool level for achieving high performance:

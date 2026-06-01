@@ -41,7 +41,8 @@ spec:
       db.customURL: jdbc:oracle:thin:@//dbhost:1521/FREEPDB1
       db.username: ORDS_PUBLIC_USER
       db.secret:
-        secretName: db-auth
+        secretName: ordssrvs-auth
+        passwordKey: dbAuth
   serviceAccountName: ordssrvs-sa
 ```
 

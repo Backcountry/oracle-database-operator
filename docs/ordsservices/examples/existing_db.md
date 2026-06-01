@@ -19,23 +19,10 @@ For production, store credentials in external vaults or use Oracle Wallets to st
 **⚠️WARNING⚠️** When using Kubernetes Secrets ensure secrets are protected at the Kubernetes level by following the [Good practices for Kubernetes Secrets](https://kubernetes.io/docs/concepts/security/secrets-good-practices/) in the official Kubernetes documentation.
 
 ```bash
-read -rsp "Enter ORDS_PUBLIC_USER credential: " DBPWD
-echo
-
-printf '%s' "${DBPWD}" | kubectl create secret generic db-auth \
- --from-file=password=/dev/stdin \
- -n ordsnamespace
-
-unset DBPWD
-
-read -rsp "Enter Admin password: " DBADMINPWD
-echo
-
-printf '%s' "${DBADMINPWD}" | kubectl create secret generic db-admin-auth \
- --from-file=password=/dev/stdin \
- -n ordsnamespace
-
-unset DBADMINPWD
+kubectl create secret generic ordssrvs-auth \
+  --from-literal=dbAuth='<ords-db-credential>' \
+  --from-literal=adminAuth='<database-admin-credential>' \
+  -n ordsnamespace
 ```
 
 ### Create ordssrvs Resource
@@ -72,10 +59,12 @@ unset DBADMINPWD
           db.customURL: jdbc:oracle:thin:@//${CONN_STRING}
           db.username: ORDS_PUBLIC_USER
           db.secret:
-            secretName:  db-auth
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
           db.adminUser: SYS
           db.adminUser.secret:
-            secretName:  db-admin-auth
+            secretName:  ordssrvs-auth
+            passwordKey: adminAuth
     ```
 
     ```bash
@@ -115,4 +104,4 @@ This example has a single database pool, named `default`.  It is set to:
 * Automatically restart when the configuration changes: `forceRestart: true`
 * Automatically install/update ORDS on startup, if required: `autoUpgradeORDS: true`
 * Use a basic connection string to connect to the database: `db.customURL: jdbc:oracle:thin:@//${CONN_STRING}`
-* The `passwordKey` has been omitted from both `db.secret` and `db.adminUser.secret` as the password was stored in the default key (`password`)
+* The `passwordKey` fields identify the credential keys used by `db.secret` and `db.adminUser.secret`

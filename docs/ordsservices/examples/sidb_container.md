@@ -8,17 +8,13 @@ Before testing this example, please verify the prerequisites : [OrdsSrvs prerequ
 
 Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/oracle-database-operator/blob/main/docs/sidb/README.md) for details.
 
-1. Create a Secret for the Database password:
+1. Create a Secret for the database admin credential and the ORDS database user credential:
 
     ```bash
-    read -rsp "Enter database password: " DBPWD
-    echo
-
-    printf '%s' "${DBPWD}" | kubectl create secret generic sidb-db-auth \
-      --from-file=oracle_pwd=/dev/stdin \
+    kubectl create secret generic ordssrvs-auth \
+      --from-literal=dbAuth='<ords-db-credential>' \
+      --from-literal=adminAuth='<database-admin-credential>' \
       --namespace ordsnamespace
-
-    unset DBPWD
     ```
 1. Create a manifest for the containerized Oracle Database.
 
@@ -33,7 +29,8 @@ Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/orac
     spec:
       edition: free
       adminPassword:
-        secretName: sidb-db-auth
+        secretName: ordssrvs-auth
+        secretKey: adminAuth
       image:
         pullFrom: container-registry.oracle.com/database/free:<database-version>
         prebuiltDB: true
@@ -46,20 +43,6 @@ Refer to Single Instance Database (SIDB) [README](https://github.com/oracle/orac
     kubectl get singleinstancedatabases/oraoper-sidb -w -n ordsnamespace
     ```
     **NOTE**: If this is the first time pulling the free database image, it may take up to 15 minutes for the database to become available.
-
-### Create encrypted secret
-
-```bash
-openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
-openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
-
-echo -n "Enter Database Password: " && read -s DBPWD
-echo -n "${DBPWD}" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_db-auth
-kubectl create secret generic sidb-db-auth-enc --from-file=password=e_db-auth -n  ordsnamespace
-rm e_db-auth
-unset DBPWD
-```
 
 ### Create OrdsSrvs Resource
 
@@ -92,8 +75,6 @@ unset DBPWD
     spec:
       image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
-      encPrivKey:
-        secretName: prvkey
       globalSettings:
         database.api.enabled: true
       poolSettings:
@@ -105,10 +86,12 @@ unset DBPWD
           db.customURL: jdbc:oracle:thin:@//${CONN_STRING}
           db.username: ORDS_PUBLIC_USER
           db.secret:
-            secretName:  sidb-db-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
           db.adminUser: SYS
           db.adminUser.secret:
-            secretName:  sidb-db-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: adminAuth
     " > ords-sidb.yaml
 
     kubectl apply -f ords-sidb.yaml
@@ -147,4 +130,4 @@ This example has a single database pool, named `default`.  It is set to:
 * Automatically restart when the configuration changes: `forceRestart: true`
 * Automatically install/update ORDS on startup, if required: `autoUpgradeORDS: true`
 * Use a basic connection string to connect to the database: `db.customURL: jdbc:oracle:thin:@//${CONN_STRING}`
-* The `passwordKey` has been omitted from both `db.secret` and `db.adminUser.secret` as the password was stored in the default key (`password`)
+* The `passwordKey` fields identify the credential keys used by `db.secret` and `db.adminUser.secret`

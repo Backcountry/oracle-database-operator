@@ -41,16 +41,11 @@ If the operator is running in namespace-scoped mode, also grant it access to thi
 Create a secret for the ORDS runtime user password.
 
 ```bash
-kubectl delete secret -n ordsnamespace db-auth --ignore-not-found=true
+kubectl delete secret -n ordsnamespace ordssrvs-auth --ignore-not-found=true
 
-read -rsp "Enter ORDS_PUBLIC_USER credential: " ORDS_PUBLIC_USER_CREDENTIAL
-echo
-
-printf '%s' "${ORDS_PUBLIC_USER_CREDENTIAL}" | kubectl create secret generic db-auth \
-  --from-file=password=/dev/stdin \
+kubectl create secret generic ordssrvs-auth \
+  --from-literal=dbAuth='<ords-db-credential>' \
   -n ordsnamespace
-
-unset ORDS_PUBLIC_USER_CREDENTIAL
 ```
 
 In this quick start, `db.username` is set to `ORDS_PUBLIC_USER`.
@@ -77,7 +72,8 @@ spec:
       db.customURL: jdbc:oracle:thin:@//<db-host>:<port>/<service-name>
       db.username: ORDS_PUBLIC_USER
       db.secret:
-        secretName: db-auth
+        secretName: ordssrvs-auth
+        passwordKey: dbAuth
 ```
 
 Apply it:

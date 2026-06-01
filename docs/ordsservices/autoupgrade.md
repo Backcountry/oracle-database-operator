@@ -44,8 +44,6 @@ spec:
     globalSettings:
         apex.download: true
         apex.download.url: https://download.oracle.com/otn_software/apex/apex_24.2.zip
-    encPrivKey:
-      ...
     poolSettings:
       - poolName: pdb1
         autoUpgradeAPEX: true
@@ -129,9 +127,6 @@ spec:
         database.api.enabled: true
         apex.download: true
         apex.download.url: https://download.oracle.com/otn_software/apex/apex_24.2.zip
-    encPrivKey:
-        secretName: prvkey
-        passwordKey: privateKey
     poolSettings:
       - poolName: pdb1
         autoUpgradeORDS: true
@@ -139,21 +134,25 @@ spec:
         db.connectionType: customurl
         db.customURL: jdbc:oracle:thin:@//localhost:1521/PDB1
         db.secret:
-            secretName:  pdb1-ords-auth
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
         db.adminUser: SYS
         db.adminUser.secret:
-            secretName:  pdb1-sys-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: adminAuth
       - poolName: pdb2
         autoUpgradeORDS: true
         db.connectionType: customurl
         db.customURL: jdbc:oracle:thin:@//localhost:1521/PDB2
         db.secret:
-            secretName:  pdb2-ords-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
       - poolName: pdb3
         db.connectionType: customurl
         db.customURL: jdbc:oracle:thin:@//localhost:1521/PDB3
         db.secret:
-            secretName:  pdb3-ords-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
 ```
 
 

@@ -15,12 +15,12 @@ Either establish Instance Principles or create the required ConfigMap/Secret.  T
 ./set_ocicredentials.sh run -n ordsnamespace
 ```
 
-### ADB ADMIN Password Secret
+### ADB Admin Credential Secret
 
-Create a Secret for the ADB Admin password:
+Create a Secret for the ADB admin credential:
 
 ```bash
-read -rsp "Enter ADB Admin password: " DBPWD
+read -rsp "Enter ADB admin credential: " DBPWD
 echo
 
 printf '%s' "${DBPWD}" | kubectl create secret generic adb-oraoper-db-auth \
@@ -60,7 +60,7 @@ unset DBPWD
         id: $ADB_OCID
     ```
 
-1. Update the ADMIN Password:
+1. Update the ADB admin credential:
 
     ```bash
     kubectl patch adb adb-oraoper --type=merge \
@@ -74,17 +74,13 @@ unset DBPWD
     kubectl get -n ordsnamespace adb/adb-oraoper -w
     ```
 
-### Create encrypted password
+### OrdsSrvs Credential Secret
 
 ```bash
-echo -n "Enter password for encryption: " && read -s DBPWD
-openssl  genpkey -algorithm RSA  -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_keygen_pubexp:65537 > ca.key
-openssl rsa -in ca.key -outform PEM  -pubout -out public.pem
-kubectl create secret generic prvkey --from-file=password=ca.key  -n ordsnamespace
-echo -n "${DBPWD}" | openssl pkeyutl -encrypt -pubin -inkey public.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |base64 > e_db-auth
-kubectl create secret generic adb-oraoper-db-auth-enc  --from-file=password=e_db-auth -n  ordsnamespace
-rm e_db-auth ca.key public.pem
-unset DBPWD
+kubectl create secret generic ordssrvs-auth \
+  --from-literal=dbAuth='<ords-db-credential>' \
+  --from-literal=adminAuth='<adb-admin-credential>' \
+  -n ordsnamespace
 ```
 
 ### Create OrdsSrvs Resource
@@ -109,8 +105,6 @@ unset DBPWD
     spec:
       image: container-registry.oracle.com/database/ords:<ords-version>
       forceRestart: true
-      encPrivKey:
-        secretName: prvkey
       globalSettings:
         database.api.enabled: true
       poolSettings:
@@ -124,10 +118,12 @@ unset DBPWD
           plsql.gateway.mode: proxied
           db.username: ORDS_PUBLIC_USER_OPER
           db.secret:
-            secretName:  adb-oraoper-db-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: dbAuth
           db.adminUser: ADMIN
           db.adminUser.secret:
-            secretName:  adb-oraoper-db-auth-enc
+            secretName:  ordssrvs-auth
+            passwordKey: adminAuth
     ```
 1. Watch the ordssrvs resource until the status is **Healthy**:
     ```bash

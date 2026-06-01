@@ -1,22 +1,17 @@
 # OrdsSrvs Controller: Instance API
 
-This example shows how to enable the ORDS Instance API for `OrdsSrvs` and bootstrap the Instance API administrator password from a Kubernetes Secret.
+This example shows how to enable the ORDS Instance API for `OrdsSrvs` and bootstrap the Instance API administrator credential from a Kubernetes Secret.
 
 Before testing this example, please verify the prerequisites: [OrdsSrvs prerequisites](../README.md#prerequisites)
 
 ## Create the Instance API Secret
 
-Prompt for the password at the console instead of storing it in a script or manifest. In this example the password is kept in a shell variable only long enough to create the Secret, then it is immediately cleared.
+Create a Secret for the Instance API administrator credential:
 
 ```bash
-read -rsp "Enter Instance API admin password: " IAPIPWD
-echo
-
-printf '%s' "${IAPIPWD}" | kubectl create secret generic testcase-iapi \
-  --from-file=password=/dev/stdin \
+kubectl create secret generic testcase-iapi \
+  --from-literal=iapiAuth='<instance-api-admin-credential>' \
   -n NAMESPACE
-
-unset IAPIPWD
 ```
 
 ## Example Manifest
@@ -35,6 +30,7 @@ spec:
     instanceAPIAdminUser: iapi_user
     instanceAPIAdminSecret:
       secretName: testcase-iapi
+      passwordKey: iapiAuth
 
   poolSettings:
     - poolName: default
@@ -42,7 +38,8 @@ spec:
       db.customURL: jdbc:oracle:thin:@//CONNECTSTRING
       db.username: ORDS_PUBLIC_USER
       db.secret:
-        secretName: db-secret
+        secretName: ordssrvs-auth
+        passwordKey: dbAuth
 ```
 
 Apply the manifest:
@@ -72,5 +69,5 @@ This example enables the ORDS Instance API with:
 
 * `instance.api.enabled: true` to turn on the Instance API
 * `instanceAPIAdminUser: iapi_user` to define the bootstrap administrator user
-* `instanceAPIAdminSecret.secretName: testcase-iapi` to read the bootstrap password from a Kubernetes Secret
-* no explicit `passwordKey`, because the secret uses the default key `password`
+* `instanceAPIAdminSecret.secretName: testcase-iapi` and `instanceAPIAdminSecret.passwordKey: iapiAuth` to read the bootstrap credential from a Kubernetes Secret
+* `db.secret.passwordKey: dbAuth` to read the ORDS database user credential from `ordssrvs-auth`
