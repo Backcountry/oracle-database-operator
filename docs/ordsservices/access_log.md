@@ -167,6 +167,8 @@ On the PersistentVolume, each Pod object writes into its own directory:
 
 This prevents multiple ORDS pods from writing to the same HTTP access log file on a shared volume. It also gives a recreated Pod object a new directory on the PersistentVolume.
 
+When a Pod object is deleted or replaced, its previous access-log directory remains on the PersistentVolume. The operator does not delete these stale directories automatically because it cannot know whether the logs have already been archived, audited, or are still required for retention or compliance. Cleanup of old pod-specific log directories must be managed outside the operator according to your operational retention policy.
+
 For `spec.replicas` greater than `1`, or when `spec.workloadType` is `DaemonSet`, HTTP access log persistence requires:
 
 ```yaml

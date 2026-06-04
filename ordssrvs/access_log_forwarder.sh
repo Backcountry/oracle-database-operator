@@ -30,7 +30,11 @@ fi
 current_log=""
 
 while true; do
-	newest_log="$(find "${access_log_dir}" -maxdepth 1 -type f -name 'ords_*.log' 2>/dev/null | sort | tail -1 || true)"
+	newest_log=""
+	for candidate_log in "${access_log_dir}"/ords_*.log; do
+		[[ -f "${candidate_log}" ]] || continue
+		newest_log="${candidate_log}"
+	done
 
 	if [[ -z "${newest_log}" ]]; then
 		sleep 5
