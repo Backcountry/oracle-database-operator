@@ -35,7 +35,7 @@ BUNDLE_IMG ?= controller-bundle:$(VERSION)
 DOCKER ?= podman
 
 # Go toolchain version used for image builds
-GOLANG_VERSION ?= 1.26.1
+GOLANG_VERSION ?= 1.26.4
 
 # Toggle: BUILD_INTERNAL=true downloads Go in Dockerfile and uses oraclelinux builder
 BUILD_INTERNAL ?= false
@@ -57,12 +57,12 @@ TARGET ?=
 CRD_OPTIONS ?= "crd:maxDescLen=0,allowDangerousTypes=true"
 
 # envtest Kubernetes assets version
-ENVTEST_K8S_VERSION ?= 1.33.0
+ENVTEST_K8S_VERSION ?= 1.36.0
 #kustomize veriosn
 KUSTOMIZE_VERSION ?= v5.8.1
 
 #controller_version
-CONTROLLER_TOOLS_VERSION ?= v0.20.1
+CONTROLLER_TOOLS_VERSION ?= v0.21.0
 
 # Unit test packages
 TEST ?= ./apis/database/v4 ./commons/... ./controllers/database ./controllers/dataguard
