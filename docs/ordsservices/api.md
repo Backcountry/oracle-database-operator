@@ -110,7 +110,7 @@ configurations change<br>
 <td>false</td>
 </tr>
 <tr>
-<td><b>imagePullSecrets</b></td>
+<td><b>DEPRECATED</b><br>imagePullSecrets</td>
 <td>string</td>
 <td>Deprecated: this field is not used by the OrdsSrvs controller and will be removed in a future API version.<br>
 Specifies the Secret Name for pulling the ORDS container image
@@ -124,8 +124,7 @@ Specifies the Secret Name for pulling the ORDS container image
 <td>false</td>
 </tr>
 <tr>
-<td><b><a href="#ordssrvsspecpoolsettingsindex">poolSettings&lt;
-a&gt;</a></b></td>
+<td><b><a href="#ordssrvsspecpoolsettingsindex">poolSettings</a></b></td>
 <td>[]object</td>
 <td> Contains settings for individual pools/databases<br>
 </td>
@@ -185,6 +184,10 @@ Deployment or StatefulSet<br>
 
 
 Specifies storage attributes for the HTTP access log PersistentVolumeClaim. These settings are applied when the PVC is created. Updating these fields after PVC creation does not resize, replace, or rebind the existing PVC.
+
+At least one attribute (`size`, `accessMode`, `storageClass`, or `volumeName`) must be set to request a PVC; an empty `accessLogPersistence: {}` block does not create one.
+
+When a Pod object is deleted or replaced, its previous access-log directory remains on the PersistentVolume. The operator does not delete these stale directories automatically because it cannot know whether the logs have already been archived, audited, or are still required for retention or compliance.
 
 <table>
     <thead>
@@ -400,20 +403,24 @@ Contains settings that are configured across the entire ORDS instance.
         <td>false</td>
       </tr>
       <tr>
-        <td><b>apex.download</b></td>
+        <td><b>DEPRECATED</b><br/>apex.download</td>
         <td>boolean</td>
         <td>
           Specifies whether to download APEX installation files.<br/>
+          Deprecated: use <code>apex.installation.persistence</code> with pre-staged APEX installation files instead.<br/>
         </td>
         <td>false</td>
       </tr>
       <tr>
-        <td><b>apex.download.url</b></td>
+        <td><b>DEPRECATED</b><br/>apex.download.url</td>
         <td>string</td>
         <td>
           Specifies the URL to download APEX installation files.<br/>
+          Deprecated: stage APEX installation files with <code>apex.installation.persistence</code> instead.<br/>
+          <br/>
+            <i>Default</i>: https://download.oracle.com/otn_software/apex/apex-latest.zip<br/>
         </td>
-        <td>https://download.oracle.com/otn_software/apex/apex-latest.zip</td>
+        <td>false</td>
       </tr>
       <tr>
         <td><b><a href="#ordssrvsspecglobalsettingsapexinstallationpersistence">apex.installation.persistence</a></b></td>
@@ -463,6 +470,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td>integer</td>
         <td>
           Specifies the maximum join nesting depth limit for GraphQL queries.<BR>
+          Deprecated: use <code>feature.graphql.max.nesting.depth</code> instead.<br/>
             <i>Format</i>: int32<br/>
         </td>
         <td>false</td>
@@ -588,7 +596,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td><b>security.forceHTTPS</b></td>
         <td>boolean</td>
         <td>
-          Specifies to force HTTPS; this is set to default to false as in real-world TLS should terminiate at the LoadBalancer<br/>
+          Specifies whether to force HTTPS. By default this is false because TLS is commonly terminated at the load balancer or ingress layer.<br/>
         </td>
         <td>false</td>
       </tr><tr>
@@ -649,7 +657,7 @@ Contains settings that are configured across the entire ORDS instance.
         <td>integer</td>
         <td>
           Specifies the HTTPS listen port.<br/>
-          Set to `0` for HTTP-only OrdsSrvs deployments, for example when TLS is terminated by an ingress controller or OpenShift edge route.<br/>
+          Set to <code>0</code> for HTTP-only OrdsSrvs deployments, for example when TLS is terminated by an ingress controller or OpenShift edge route.<br/>
             <i>Format</i>: int32<br/>
             <i>Default</i>: 8443<br/>
         </td>

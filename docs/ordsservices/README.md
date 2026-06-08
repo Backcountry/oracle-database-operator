@@ -170,22 +170,21 @@ spec:
 
 ## Change Log
 
+### Version 2.2
 
-* <span style="color:red"><strong>EXPERIMENTAL</strong></span> - **HTTP Edge Route**<br>
+* **HTTP Edge Route**  
 Added support for HTTP-only OrdsSrvs deployments for edge TLS termination. Setting `spec.globalSettings."standalone.https.port": 0` disables generated HTTPS listener configuration so the workload and Service expose only HTTP.
 
-* <span style="color:red"><strong>EXPERIMENTAL</strong></span> - **HTTP Access Log Forwarder**<br>
+* **HTTP Access Log Forwarder**  
 Added support for forwarding HTTP access logs to a sidecar container stdout with `spec.accessLogForwarder`. [HTTP Access Logs](./access_log.md)
 
-### Version 2.2 Candidate
-
-* **HTTP Access Log Persistence**<br>
+* **HTTP Access Log Persistence**  
 Added support for persisting HTTP access logs with `spec.accessLogPersistence`, configuring retention with `spec.globalSettings."standalone.access.log.retainDays"`, and isolating log files per pod on shared PVCs. [HTTP Access Logs](./access_log.md)
 
 * **Instance API and Admin Password**  
 Added support for enabling the ORDS Instance API and bootstrapping the administrator user/password from a Kubernetes Secret through `spec.globalSettings.instanceAPIAdminUser`. [Instance API Example](./examples/instance_api.md)
 
-* **Additional Labels and Annotations**  
+* **Additional Labels and Annotations**
 Added support for custom labels and annotations on generated resources through `spec.commonMetadata`. [Metadata and Resources Example](./examples/metadata_resources.md)
 
 * **Resource Specification**  
