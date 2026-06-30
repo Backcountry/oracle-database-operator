@@ -568,7 +568,23 @@ func (r *RacDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	var disks []racdb.AsmDiskStatus
 
-	if shouldRunDiscovery {
+	// StorageClass mode: ASM disks are provisioned dynamically as PVCs by the CSI
+	// driver, so there is no node block device to probe. Skip the disk-check
+	// DaemonSet entirely and derive disk sizes from spec.storageSizeInGB. The
+	// existing StorageClass-aware PV/PVC creation (VolumePVForASM/VolumePVCForASM)
+	// then runs against these sizes. (Backcountry patch: SRE-4935.)
+	if shouldRunDiscovery && len(racDatabase.Spec.StorageClass) != 0 {
+		r.Log.Info("ASM discovery: StorageClass set, deriving disk sizes from spec.storageSizeInGB (skipping node disk-check)",
+			"storageClass", racDatabase.Spec.StorageClass,
+			"storageSizeInGB", racDatabase.Spec.StorageSizeInGB,
+		)
+		var scErr error
+		disks, scErr = r.updateDiskSizes(ctx, racDatabase)
+		if scErr != nil {
+			r.Log.Error(scErr, "failed updating disk sizes from spec (StorageClass mode)")
+			return resultNq, scErr
+		}
+	} else if shouldRunDiscovery {
 		r.Log.Info("ASM discovery decision",
 			"removed", len(removedAsmDisks),
 			"added", len(addedAsmDisks),
@@ -656,12 +672,16 @@ func (r *RacDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 				sizeStr := fmt.Sprintf("%dGi", diskStatus.SizeInGb)
 
-				pv := raccommon.VolumePVForASM(
-					racDatabase, dgIndex, diskIdx,
-					diskName, groupName, sizeStr, isOldStyle,
-				)
-				if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
-					return resultNq, err
+				// StorageClass mode (Backcountry patch, SRE-4935): skip manual PV;
+				// the CSI driver provisions it dynamically when the PVC is created.
+				if len(racDatabase.Spec.StorageClass) == 0 {
+					pv := raccommon.VolumePVForASM(
+						racDatabase, dgIndex, diskIdx,
+						diskName, groupName, sizeStr, isOldStyle,
+					)
+					if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
+						return resultNq, err
+					}
 				}
 
 				pvc := raccommon.VolumePVCForASM(
@@ -702,12 +722,18 @@ func (r *RacDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 			sizeStr := fmt.Sprintf("%dGi", diskStatus.SizeInGb)
 
-			pv := raccommon.VolumePVForASM(
-				racDatabase, dgIndex, diskIdx,
-				diskName, groupName, sizeStr, isOldStyle,
-			)
-			if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
-				return resultNq, err
+			// StorageClass mode (Backcountry patch, SRE-4935): the CSI driver
+			// dynamically provisions the PV when the PVC is created, so we must NOT
+			// create a manual PV (it would have no volume source -> "must specify a
+			// volume type"). Create only the PVC; StorageClass binds it.
+			if len(racDatabase.Spec.StorageClass) == 0 {
+				pv := raccommon.VolumePVForASM(
+					racDatabase, dgIndex, diskIdx,
+					diskName, groupName, sizeStr, isOldStyle,
+				)
+				if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
+					return resultNq, err
+				}
 			}
 
 			pvc := raccommon.VolumePVCForASM(
@@ -2179,6 +2205,28 @@ func (r *RacDatabaseReconciler) updateDiskSizes(
 	// 1. Collect discovered disks (ASM + OTHERS)
 	var disks []racdb.AsmDiskStatus
 
+	// StorageClass mode (Backcountry patch, SRE-4935): no disk-check DaemonSet runs,
+	// so there are no pod logs to parse. Synthesize disk status from the spec — each
+	// configured ASM disk is "valid" with size = spec.storageSizeInGB. We then fall
+	// through to the SAME group-building + status-persist code below, so the
+	// StorageClass-aware PV/PVC creation consumes these unchanged.
+	storageClassMode := len(racDatabase.Spec.StorageClass) != 0
+	if storageClassMode {
+		sizeGb := racDatabase.Spec.StorageSizeInGB
+		if sizeGb <= 0 {
+			return nil, fmt.Errorf("spec.storageSizeInGB must be > 0 when spec.storageClass is set")
+		}
+		for _, dgSpec := range racDatabase.Spec.AsmStorageDetails {
+			for _, diskName := range dgSpec.Disks {
+				disks = append(disks, racdb.AsmDiskStatus{
+					Name:     diskName,
+					SizeInGb: sizeGb,
+					Valid:    true,
+				})
+			}
+		}
+	}
+
 	podList := &corev1.PodList{}
 	labels := raccommon.BuildLabelsForDaemonSet(racDatabase, "disk-check")
 	if err := r.Client.List(
@@ -2186,11 +2234,14 @@ func (r *RacDatabaseReconciler) updateDiskSizes(
 		podList,
 		client.InNamespace(racDatabase.Namespace),
 		client.MatchingLabels(labels),
-	); err != nil {
+	); err != nil && !storageClassMode {
 		return nil, err
 	}
 
 	for _, pod := range podList.Items {
+		if storageClassMode {
+			break // sizes already synthesized from spec; no pods to parse
+		}
 		req := r.kubeClient.CoreV1().
 			Pods(pod.Namespace).
 			GetLogs(pod.Name, &corev1.PodLogOptions{Container: "disk-check"})
