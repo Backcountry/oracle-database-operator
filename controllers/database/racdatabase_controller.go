@@ -672,12 +672,16 @@ func (r *RacDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 				sizeStr := fmt.Sprintf("%dGi", diskStatus.SizeInGb)
 
-				pv := raccommon.VolumePVForASM(
-					racDatabase, dgIndex, diskIdx,
-					diskName, groupName, sizeStr, isOldStyle,
-				)
-				if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
-					return resultNq, err
+				// StorageClass mode (Backcountry patch, SRE-4935): skip manual PV;
+				// the CSI driver provisions it dynamically when the PVC is created.
+				if len(racDatabase.Spec.StorageClass) == 0 {
+					pv := raccommon.VolumePVForASM(
+						racDatabase, dgIndex, diskIdx,
+						diskName, groupName, sizeStr, isOldStyle,
+					)
+					if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
+						return resultNq, err
+					}
 				}
 
 				pvc := raccommon.VolumePVCForASM(
@@ -718,12 +722,18 @@ func (r *RacDatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 			sizeStr := fmt.Sprintf("%dGi", diskStatus.SizeInGb)
 
-			pv := raccommon.VolumePVForASM(
-				racDatabase, dgIndex, diskIdx,
-				diskName, groupName, sizeStr, isOldStyle,
-			)
-			if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
-				return resultNq, err
+			// StorageClass mode (Backcountry patch, SRE-4935): the CSI driver
+			// dynamically provisions the PV when the PVC is created, so we must NOT
+			// create a manual PV (it would have no volume source -> "must specify a
+			// volume type"). Create only the PVC; StorageClass binds it.
+			if len(racDatabase.Spec.StorageClass) == 0 {
+				pv := raccommon.VolumePVForASM(
+					racDatabase, dgIndex, diskIdx,
+					diskName, groupName, sizeStr, isOldStyle,
+				)
+				if _, result, err = r.createOrReplaceAsmPv(ctx, racDatabase, pv, string(dgType)); err != nil {
+					return resultNq, err
+				}
 			}
 
 			pvc := raccommon.VolumePVCForASM(
