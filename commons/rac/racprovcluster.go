@@ -896,7 +896,13 @@ func buildVolumeMountSpecForRacCluster(
 		MountPath: utils.OraWritableEnvFile,
 	})
 
-	// Host software location
+	// Host software location.
+	// Backcountry patch (SRE-4935): the StorageClass branch below previously added an
+	// oradata-sw-vol VolumeMount, but buildVolumeSpecForRacCluster only creates that
+	// VOLUME when RacHostSwLocation is set -> mount referencing a non-existent volume ->
+	// "StatefulSet invalid: volumeMounts[..].name Not found". With a FULL image the GI/
+	// RDBMS binaries are baked into /u01, so no software volume is needed. Only add the
+	// sw-vol mount when RacHostSwLocation is actually set (and the volume exists).
 	if len(clusterSpec.RacHostSwLocation) != 0 {
 		swMountPath := instance.Spec.ConfigParams.SwMountLocation
 		if swMountPath == "" {
@@ -905,11 +911,6 @@ func buildVolumeMountSpecForRacCluster(
 		result = append(result, corev1.VolumeMount{
 			Name:      nodeName + "-oradata-sw-vol",
 			MountPath: swMountPath,
-		})
-	} else if len(instance.Spec.StorageClass) != 0 {
-		result = append(result, corev1.VolumeMount{
-			Name:      nodeName + "-oradata-sw-vol",
-			MountPath: instance.Spec.ConfigParams.SwMountLocation,
 		})
 	}
 
